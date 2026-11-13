@@ -3,7 +3,7 @@ name: de-ai-tone
 description: "Rewrites English or Chinese prose that reads as machine-generated, then proves the result with a rerunnable scan. Detects 44 numbered AI-writing patterns across six cause groups: not-X-but-Y contrasts, one-line closers, staged openers, forced triads, dash chains, hedge stacking, inflated significance, borrowed authority, decorative bold and emoji, chatbot residue, and the rest. Use when a draft, README, release note, report or article sounds like AI, when asked to remove AI flavour, de-slop, humanise, when a Chinese draft needs its AI flavour removed（去掉 AI 味、润色）, or when gating a document before publication. It edits prose only: facts, numbers, qualifiers, code and quotations survive. It is not for refactoring code, translating, answering questions, or reformatting data."
 license: MIT
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # De-AI Tone

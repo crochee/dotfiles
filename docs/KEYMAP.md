@@ -105,24 +105,16 @@ omp TUI 内单键 > 启动器（Wox 不与任何终端/编辑器键重叠）**�
 
 ## 4. 验证清单（改键后必跑）
 
-1. shell prompt：上下箭头回放历史、`C-a/e` 跳行首尾、`C-k/u` 删段、`Alt+BS` 删词。
-2. omp TUI：`Shift+Up`/`Shift+Down` **对称**滚动 history；`Ctrl+P` 弹模型选择；`Ctrl+L` 清屏。
+1. shell prompt：上下箭头回放历史、`C-a/e` 跳行首尾、`C-k/u` 删段、`Alt+BS` 删词；`Ctrl+P` 不触发 omp 面板（焦点不在 omp，`dispatch` 不命中）。
+2. omp TUI：`Shift+Up`/`Shift+Down` 对称滚动 history；`Ctrl+P` 弹模型选择；`Ctrl+L` 清屏。
 3. wezterm：`mod+Space` 弹 cmd palette；`mod+;` 弹 URL picker；`re_mod+K` 清屏；`re_mod+arrows` 切分屏。
 4. nvim：`Alt+J/K` 在 visual 模式移动选区；`<C-\>` 开关 toggleterm；`<leader>tg` 弹 lazygit。
-5. Wox：`alt+space`（Win/Linux） / `cmd+space`（macOS） 全局弹出；wezterm 内 `alt+space` 不触发
-   wezterm 任何动作（`mod+Space` 是不同修饰）。
-6. WSL→Windows 同步（WSL 主机专属）：改 `home/dot_wox/wox-user/settings/wox.json` 后跑一次 apply，
-   确认 Windows 侧 `yq '.["MainHotkey@windows"]' "/mnt/c/Users/$USER/.wox/wox-user/settings/wox.json"`
-   反映新值。
-7. 不冲突验证：shell 内 `Ctrl+P` 不应触发 omp 命令面板（焦点不在 omp，`dispatch` 不命中）。
+5. Wox：`alt+space`（Win/Linux） / `cmd+space`（macOS）全局弹出，wezterm 内不触发任何动作。
+6. WSL 主机：改 `wox.json` 跑一次 apply，`yq` 查 Windows 侧 `MainHotkey@windows` 同值。
 
 ## 5. 已知 trade-off
 
 1. macOS Spotlight vs Wox：`cmd+space` 抢占 Spotlight，属用户选择。恢复 Spotlight：
    System Settings → Keyboard → Keyboard Shortcuts → Spotlight，或改 Wox 的 `MainHotkey`。 <!-- scan: ignore D3 这是 macOS 菜单的逐级路径 -->
 2. omp followUp 的 Ctrl+Enter：wezterm 把 `mod+Enter` 借给 SmartSplit；omp 有 `Ctrl+Q` fallback。
-3. Alt+H/J/K/L：与系统 IME 的 Alt 切换潜在冲突 — 本机未启用 fcitx/IBus，无影响。
-4. Wox 与 dotfiles：本仓只镜像 Wox 配置（`shortcuts.json` + `settings/wox.json`），
-   不管理 Wox 主程序与第三方插件本体（Custom Commands 插件用户自装，仓库只提供其
-   命令目录 `shortcuts.json`）。Wox 是 Windows 原生程序，通过 `\\wsl$\<distro>\...`
-   访问 WSL 文件（Wox Everything 等插件用户自装）。
+3. 本仓只镜像 `shortcuts.json` 与 `settings/wox.json`，不管理 Wox 主程序与第三方插件；Wox（Windows 原生）经 `\\wsl$\<distro>` 访问 WSL 文件。

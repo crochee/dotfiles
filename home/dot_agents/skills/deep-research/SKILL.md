@@ -129,8 +129,6 @@ python3 tests/run.py
 - The report names the effort tier and the source classes it searched.
 - The report contains at least one row whose stance is `contradicts` or `unclear`, or says why none
   was found.
-- The trigger query set lives in `evals/trigger_queries.json`; a negative that merely consults the
-  skill is a diagnostic, not a failure.
 
 ## References
 

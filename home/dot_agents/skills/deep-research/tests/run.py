@@ -916,54 +916,11 @@ def check_spec_directory_layout(workdir: Path, source: Path) -> str | None:
         "references/report-template.md",
         "references/evaluation.md",
         "scripts/research_ledger.py",
-        "evals/evals.json",
-        "evals/trigger_queries.json",
         "tests/run.py",
     ]
     missing = [name for name in required if not (ROOT / name).exists()]
     if missing:
         return f"the skill is missing: {missing}"
-    return None
-
-
-def check_eval_suites_are_well_formed(workdir: Path, source: Path) -> str | None:
-    """The two eval files carry the shape their harnesses read."""
-    evals = json.loads((ROOT / "evals" / "evals.json").read_text(encoding="utf-8"))
-    if evals.get("skill_name") != "deep-research":
-        return "evals/evals.json must name the skill"
-    cases = evals.get("evals")
-    if not isinstance(cases, list) or not cases:
-        return "evals/evals.json must carry a non-empty evals array"
-    for case in cases:
-        for key in ("id", "prompt", "expected_output"):
-            if key not in case:
-                return f"an eval case is missing {key}"
-        if not case.get("assertions"):
-            return f"eval case {case.get('id')} carries no assertions"
-
-    triggers = json.loads((ROOT / "evals" / "trigger_queries.json").read_text(encoding="utf-8"))
-    if not isinstance(triggers, dict):
-        return "evals/trigger_queries.json must carry skill, workflow_marker and queries"
-    if triggers.get("skill") != "deep-research":
-        return "evals/trigger_queries.json must name the skill"
-    if not triggers.get("workflow_marker"):
-        return "evals/trigger_queries.json must name a workflow_marker"
-    entries = triggers.get("queries")
-    if not isinstance(entries, list) or not entries:
-        return "evals/trigger_queries.json must carry a non-empty queries array"
-    positives = 0
-    negatives = 0
-    for entry in entries:
-        if "query" not in entry or "should_trigger" not in entry:
-            return "a trigger query is missing query or should_trigger"
-        if not isinstance(entry.get("holdout"), bool):
-            return "a trigger query is missing the holdout flag"
-        if entry["should_trigger"]:
-            positives += 1
-        else:
-            negatives += 1
-    if positives < 5 or negatives < 5:
-        return f"the trigger suite needs at least five cases in each direction, got {positives}/{negatives}"
     return None
 
 
@@ -1009,7 +966,6 @@ CHECKS: list = [
     check_spec_reference_links,
     check_spec_forward_slashes,
     check_spec_directory_layout,
-    check_eval_suites_are_well_formed,
 ]
 
 

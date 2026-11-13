@@ -25,14 +25,7 @@ Node IPs come from the docker network subnet (default `172.18.0.0/16`).
 
 ## cert-manager
 
-```bash
-kubectl apply -f $DOTFILES_DIR/k8s/cert-manager/install.yaml
-kubectl -n cert-manager wait --for=condition=Ready pod -l app.kubernetes.io/instance=cert-manager --timeout=300s
-kubectl apply -f $DOTFILES_DIR/k8s/cert-manager/clusterissuer-selfsigned.yaml
-kubectl apply -f $DOTFILES_DIR/k8s/cert-manager/smoke-selfsigned.yaml
-kubectl get clusterissuer selfsigned -o wide   # READY=True
-kubectl get cert -n cert-manager               # selfsigned-smoke Ready
-```
+安装与验收（install.yaml → wait → ClusterIssuer → smoke）见 `k8s/cert-manager/README.md`。
 
 ## Smoke test
 

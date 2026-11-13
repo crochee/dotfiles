@@ -21,8 +21,7 @@ prompt agents read. There is no build step.
 - `assets/before-after.template.md` and `assets/before-after.zh.template.md` — the change log.
 - `scripts/scan.py` — the scanner. **Standard library only.**
 - `scripts/validate-package.py` — the package self-check.
-- `evals/` — trigger queries, rewrite cases and the scoring rubric.
-- `tests/` — `run.py` (unit and drift tests), `rewrite_eval.py`, and the fixtures.
+- `tests/` — `run.py` (unit and drift tests) and the fixtures.
 
 ## Rules for changes
 
@@ -72,14 +71,6 @@ python3 tests/run.py
 Both must exit 0. `validate-package.py` checks the frontmatter, the pattern tables, the reference
 files and the changelog version; `tests/run.py` checks the scanner's behaviour against the
 fixtures and runs the three drift tests.
-
-The eval runners need `omp` on `PATH`. Run the trigger eval from the repository root; the rewrite
-eval runs in place:
-
-```bash
-python3 bin/skill-trigger-eval --skills de-ai-tone --runs 3
-python3 tests/rewrite_eval.py
-```
 
 ## Writing style
 

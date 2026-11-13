@@ -77,6 +77,7 @@ da() {
     _da_diff="$(chezmoi diff --exclude=scripts --)"
     if [ -z "$_da_diff" ]; then
         printf 'no changes\n'
+        "${DOTFILES_DIR:-$HOME/.dotfiles}/bin/prune-orphans"
         return 0
     fi
     printf '%s\n' "$_da_diff"
@@ -87,9 +88,11 @@ da() {
         *) printf 'aborted\n'; unset _da_diff _da_reply; return 0 ;;
     esac
     chezmoi apply --
+    "${DOTFILES_DIR:-$HOME/.dotfiles}/bin/prune-orphans"
     unset _da_diff _da_reply
 }
 
 daf() {
     OMP_CONFIG_FORCE=1 chezmoi apply --force --
+    "${DOTFILES_DIR:-$HOME/.dotfiles}/bin/prune-orphans"
 }

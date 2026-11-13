@@ -28,6 +28,7 @@ that means: read `skill://X`, then follow that skill's instructions.
 | `deep-research` | Conclusions that must survive scrutiny: multiple sources, evidence ledger, inline citations, uncertainty labels | Quick lookups |
 | `research` | Fast lookups, background agents, one markdown output | Anything that needs a ledger or stated uncertainty |
 | `architecture-design` | Decision records: ADR, NFRs, candidates that lost, failure modes | Deep-module and seam vocabulary |
+| `brainstorming` | Finding out what to build before anything gets built: intent, approaches, an approved design doc | Writing an implementation plan, or the interface design of a module |
 | `codebase-design` | Deep modules, seams, interface design | Producing decision documents |
 | `python-dev` / `golang-dev` / `rust-dev` | Language-level review and idiom | The red-green-refactor loop itself |
 | `tdd` | The red-green-refactor loop | Language idiom review |
@@ -38,7 +39,10 @@ when the answer has to hold up under questioning; use `research` for lookups.
 
 ## 4. Removed stack
 
-There is no OpenSpec CLI, no `openspec-*` skills, and no `brainstorming`, `writing-plans`, or
-`subagent-driven-development` skills. The replacement flow is:
+There is no OpenSpec CLI, no `openspec-*` skills, and no `writing-plans` or
+`subagent-driven-development` skills. `brainstorming` exists as a self-built skill (a copy of
+upstream superpowers v7.0.2 with the plan-writing stage removed): it finds out what the requester
+actually wants and produces an approved design doc, and it never writes an implementation plan.
+The planning flow stays:
 
 `grilling` → `to-spec` → `to-tickets` → `implement` → `code-review` → `retro`

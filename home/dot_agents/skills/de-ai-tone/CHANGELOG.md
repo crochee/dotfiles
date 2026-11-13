@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0
+
+The package drops its evaluation suite. The trigger runner and the rewrite runner were the only
+consumers of `evals/`, and the repository no longer ships either runner.
+
+**Removed**
+
+- `evals/` — the trigger queries, the rewrite cases and the scoring rubric.
+- `tests/rewrite_eval.py` — the rewrite-quality runner; its inputs are gone with it.
+- The `bin/skill-trigger-eval` invocation in `AGENTS.md` and `README.md`.
+
+The rule set, the scanner and `tests/run.py` are unchanged: `tests/run.py` still gates the
+44-pattern drift and the Chinese/English threshold drift.
+
 ## 2.1.0
 
 The 44-pattern table moves out of `SKILL.md` so the entry point stays under the 150-line budget, and

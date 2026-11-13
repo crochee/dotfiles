@@ -110,25 +110,19 @@ references/measurement.md       score semantics, thresholds, false positives, pe
 assets/before-after.template.md the change log, per language
 scripts/scan.py               the scanner: standard library only
 scripts/validate-package.py   package self-check
-evals/                        trigger queries, rewrite cases, scoring rubric
-tests/                        unit tests, drift tests, and the two eval runners
+tests/                        unit tests, drift tests, and the fixtures
 ```
 
-## Tests and evaluations
+## Tests
 
 ```bash
 python3 scripts/validate-package.py     # package self-check: frontmatter, tables, drift
 python3 tests/run.py                    # unit tests, fixture coverage, three drift tests
-python3 bin/skill-trigger-eval --skills de-ai-tone --runs 3  # does the skill fire when it should? (needs omp)
-python3 tests/rewrite_eval.py           # does the rewrite hold the numbers? (needs omp)
 ```
 
 `tests/run.py` fails the build when the pattern numbers drift apart between the scanner, the
 pattern index, the README table and the twelve reference files, when the English and Chinese
 threshold tables disagree, or when a Chinese pattern name differs between the two language files.
-
-The eval runners need the `omp` binary on `PATH`; they report the missing prerequisite instead of
-silently passing.
 
 ## Sources and licences
 
