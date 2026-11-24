@@ -1,0 +1,20 @@
+{{- /* User crontab, rendered by chezmoi and installed by
+     .chezmoiscripts/run_after_install-crontab.sh (chezmoi has no crontab
+     target type). Entries are keyed by a marker comment so the installer can
+     replace this block without touching entries the user added by hand.
+
+     cron env: PATH=/usr/bin:/bin:/usr/sbin:/sbin — no ~/.local/bin, no mise
+     shims. Every command below therefore uses absolute paths, and the scripts
+     it calls must not depend on a login shell. */ -}}
+{{- if .chezmoi_cron_enabled }}
+# BEGIN chezmoi-managed — managed by ~/.dotfiles (home/dot_config/cron/crontab.tmpl)
+# Edit the source template, not this file; `da` / `daf` reinstalls it.
+
+# GLaDOS check-in. The script embeds its own cookie and reads no env var, so
+# it works under cron's bare environment. The log lives under XDG_STATE_HOME
+# (not ~/.cache — tmpfiles may purge that) and the directory is created by the
+# installer, since cron does not create parent dirs for a redirect.
+{{ .chezmoi_cron_checkin }} {{ $.chezmoi.homeDir }}/.dotfiles/bin/checkin.sh >> {{ if .chezmoi_cron_log }}{{ .chezmoi_cron_log }}{{ else }}{{ $.chezmoi.homeDir }}/.local/state/cron/glados.log{{ end }} 2>&1
+
+# END chezmoi-managed
+{{- end }}

@@ -7,3 +7,19 @@ chezmoi_shell: ""
 # env: per-machine shell variables. Values are exported iff non-empty.
 env:
     GOPROXY: "https://goproxy.cn,direct"
+
+# cron: user crontab entries, installed by .chezmoiscripts/run_after_install-crontab.sh.
+# chezmoi has no crontab target type, so the entries live in a template and the
+# script pipes them into `crontab -`. Per-machine overrides go in local.yaml.
+#
+#   chezmoi_cron_enabled: false  → skip installing the crontab entirely.
+#   chezmoi_cron_checkin:  "0 9 * * *" → GLaDOS check-in, every day 09:00.
+#   chezmoi_cron_log:      path of the check-in log; "" → ~/.cache/glados.log.
+#
+# The cron daemon itself is OS-specific: cronie (systemd) on Linux, launchd on
+# macOS. The script installs the daemon only where it can (Linux); on macOS the
+# entries are written to the user crontab and launchd's cron compatibility is
+# left to the operator.
+chezmoi_cron_enabled: true
+chezmoi_cron_checkin: "0 9 * * *"
+chezmoi_cron_log: ""

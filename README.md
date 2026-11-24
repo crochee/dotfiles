@@ -5,6 +5,7 @@ Managed by chezmoi. Bootstrap: `bash install/install.sh` — detects the system 
 - Tool versions: `home/dot_config/mise/config.toml.tmpl` (single source).
 - Bootstrap / dialect reset / `OMP_CONFIG_FORCE=1` / `chezmoi init --apply` flow lives in `install/install.sh` — the only place that touches the system package manager.
 - Docker daemon: `bin/docker-daemon {setup|start|stop|restart|status|revert} [--dry-run]` — Linux=systemd (own unit), macOS=colima (mise-managed). Daemons are owned by `aqua-docker-cli` (mise).
+- Cron：chezmoi 没有 crontab 目标类型，条目写在 `home/dot_config/cron/crontab.tmpl`，由 `home/.chezmoiscripts/run_after_install-crontab.sh` 装进用户 crontab（marker 块替换，手工加的条目不动）。调度时间等在 `.chezmoidata/{defaults,local}.yaml` 的 `chezmoi_cron_*`。守护进程 Linux=cronie（systemd），macOS=launchd。cron 环境 PATH 只有 `/usr/bin:/bin`，脚本一律用绝对路径。
 - Local overrides + secrets: `home/.chezmoidata/local.yaml` (gitignored, 0600). Don't put git identity in `~/.config/chezmoi/chezmoi.toml [data]` — that source overrides `local.yaml`.
 - Maintenance: `da` (diff-then-apply), `daf` (force apply), `./install/cleanup.sh --only={cache|docker|dups}`. `da`/`daf` 跑完 `chezmoi apply` 后调 `bin/prune-orphans`——chezmoi 不删源里已删的文件，残留的孤儿文件由它清（只清本仓自建技能目录）。
 - Wox Custom Commands catalog: `home/dot_wox/wox-user/shortcuts.json` (sachadvr/Wox.Custom.Commands.Plugin). Mirror of Wox store runs on WSL host (see `home/.chezmoiscripts/run_after_sync-windows.sh.tmpl`).

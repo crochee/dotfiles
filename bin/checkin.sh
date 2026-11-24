@@ -21,7 +21,11 @@ echo "开始执行签到请求，最多重试 $max_retries 次..."
 for ((i = 1; i <= max_retries; i++)); do
     echo "第 $i 次尝试..."
 
-    if curl -sS 'https://glados.rocks/api/user/checkin' \
+    # The API answers HTTP 200 even for failures (expired cookie -> {"code":-2,
+    # "message":"没有权限"}), so curl's exit status alone is not a success
+    # signal — the body's "code" field is. A non-zero code means the check-in
+    # did NOT happen (bad cookie / not logged in).
+    resp="$(curl -sS 'https://glados.rocks/api/user/checkin' \
         -H 'accept: application/json, text/plain, */*' \
         -H 'accept-language: zh-CN,zh;q=0.9' \
         -H 'content-type: application/json;charset=UTF-8' \
@@ -35,13 +39,31 @@ for ((i = 1; i <= max_retries; i++)); do
         -H 'sec-fetch-site: same-origin' \
         -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36' \
         -b "$COOKIE" \
-        --data-raw '{"token":"glados.rocks"}'; then
-        echo "签到请求成功！"
-        exit 0
+        --data-raw '{"token":"glados.rocks"}')"
+    # $? here is the exit status of the command substitution, which IS curl's
+    # exit status (the assignment itself succeeds regardless).
+    curl_rc=$?
+
+    if [ "$curl_rc" -ne 0 ]; then
+        echo "请求失败 (curl 退出码 $curl_rc)"
+    else
+        echo "$resp"
+        # code == 0 -> signed in. jq when available, else a loose grep on the
+        # first "code" field (the body is a flat JSON object).
+        code=""
+        if command -v jq >/dev/null 2>&1; then
+            code="$(printf '%s' "$resp" | jq -r '.code // empty' 2>/dev/null)"
+        fi
+        [ -n "$code" ] || code="$(printf '%s' "$resp" | sed -n 's/.*"code"[[:space:]]*:[[:space:]]*\([0-9-]*\).*/\1/p')"
+        if [ "$code" = "0" ]; then
+            echo "签到请求成功！"
+            exit 0
+        fi
+        echo "签到失败 (code=${code:-?}) — 通常是 cookie 过期, 换 bin/checkin.sh 顶部的 COOKIE"
     fi
 
     if [ "$i" -lt "$max_retries" ]; then
-        echo "请求失败，$retry_delay 秒后重试..."
+        echo "$retry_delay 秒后重试..."
         sleep "$retry_delay"
     fi
 done
