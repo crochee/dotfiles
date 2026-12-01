@@ -12,22 +12,29 @@
 | 看装了哪些 | `npx skills@latest ls -g` / `omp skills list` |
 | 看 mattpocock 现状 | `npx skills@latest ls -g` |
 | 更新 mattpocock | `npx skills@latest update -g <name>...` |
+| 更新 ub-mode | `npx skills@latest update -g ub-mode` |
+| 更新 ub-mode 的三个闸门 | 改 `run_after_40-install-ub-mode-tools.sh` 里的 pin，再 `da` |
+| 更新 ponytail | `npx skills@latest update -g <名单同 §3.5>` |
 | 更新 deep-research | `da`（自建技能，走 chezmoi） |
 | 看 omp 实际解析到哪个文件 | `omp read skill://<name> \| head -1` |
-| 看插件（应为空） | `omp plugin list` |
-
-## 1. 两类来源
+## 1. 来源与安装器
 
 | 来源 | 安装器 | 源 | 落点 | 状态 |
 |---|---|---|---|---|
 | 自建 skills | chezmoi | `home/dot_agents/skills/` | `~/.agents/skills/<name>/` | git |
 | `mattpocock/skills` | `npx skills`（vercel-labs） | GitHub `mattpocock/skills` | `~/.agents/skills/<name>/` | `~/.local/state/skills/.skill-lock.json` |
+| `DietrichGebert/ponytail` | `npx skills` | GitHub `DietrichGebert/ponytail` | `~/.agents/skills/ponytail*/` | `~/.local/state/skills/.skill-lock.json` |
+| `unclebob/ub-mode` | `npx skills` | GitHub `unclebob/ub-mode` | `~/.agents/skills/ub-mode/` | `~/.local/state/skills/.skill-lock.json` |
 
 **自建技能与第三方技能不能同名**：两者都写 `~/.agents/skills/<name>/`，最后写的赢。
 
+上游技能只认 `npx skills` 装的那些；`npx skills` 不认识的（ub-mode 的三个质量闸门
+crapper / dryer / mutator）由本仓的 `home/.chezmoiscripts/run_after_40-install-ub-mode-tools.sh`
+管（见 §3.4）。
+
 本机无第三方插件技能（`omp plugin list` 为空）；全局调用约定在 `~/.agents/AGENTS.md`。
 
-## 2. 当前台账（2026-11-13）
+## 2. 当前台账（2026-12-01）
 
 升级/装卸后同步改本节数量。
 
@@ -35,13 +42,15 @@
 |---|---|---|
 | 自建 | 14 个 | 见 `home/dot_agents/skills/`，由 chezmoi 部署；含 `deep-research` |
 | mattpocock | 27 个 | 上游 promoted：engineering 20 + productivity 7，见下表 |
+| ub-mode | 1 个 | 上游 `unclebob/ub-mode`（MIT），同样用 `npx skills` 装；见 §3.4 |
+| ponytail | 6 个 | 上游 `DietrichGebert/ponytail`（MIT），全 AUTO；见 §3.5 |
 | omp 插件 | 0 个 | `omp plugin list` 为空 |
 
-实际加载 41 个 = `~/.agents/skills/` 41 个目录（自建 14 + mattpocock 27），omp 插件 0 个。
+实际加载 48 个 = `~/.agents/skills/` 48 个目录（自建 14 + mattpocock 27 + ub-mode 1 + ponytail 6），omp 插件 0 个。
 
-进系统提示的是 25 个（自建 14 + 上游 AUTO 11），另外 16 个上游技能**不在**系统提示里：
+进系统提示的是 32 个（自建 14 + 上游 AUTO 11 + ub-mode 1 + ponytail 6），另外 16 个上游技能**不在**系统提示里：
 上游在 SKILL.md frontmatter 标了 `disable-model-invocation: true`，omp 据此把它们排除在
-技能清单之外（实测：新会话里问「系统提示的 <skills> 块有哪些」，只回得出 25 个；
+技能清单之外（实测：新会话里问「系统提示的 <skills> 块有哪些」，只回得出 32 个；
 另外 16 个仍能用 `read skill://<name>` / `/skill:<name>` 取到）。
 所以上游的 AUTO / user-invoked 划分**在本机是生效的**：那 16 个不抢自动触发位。
 它们的模型侧发现路径是 `~/.agents/AGENTS.md` §2 的名字列表——那份清单是每个会话都加载的
@@ -120,7 +129,7 @@ da            # diff-then-apply
 
 自建技能的前置检查：frontmatter 只允许 `name`、`description`、`license`、`compatibility`、
 `metadata`、`allowed-tools` 六个键。`version` 放 `metadata` 里；顶层写 `version` 会被
-`agentskills validate` 判不合格（见 §4.4）。
+`agentskills validate` 判不合格（见 §4.6）。
 
 ### 3.2 mattpocock
 
@@ -179,6 +188,56 @@ python3 ~/.agents/skills/deep-research/scripts/research_ledger.py init \
   --question "<问题>" --out-dir ~/.local/state/research_runs --effort standard
 ```
 
+### 3.4 ub-mode
+
+**上游技能**，走 `npx skills`（同 §3.2 的规矩：`-g -y -a pi -s` 一起给）：
+
+```bash
+npx skills@latest add unclebob/ub-mode -g -y -a pi -s ub-mode
+```
+
+上游 README 只教人「把 SKILL.md 拷进技能目录」，所以 `npx skills` 是这里唯一顺手的安装器；
+装完 `~/.agents/skills/ub-mode/` 里是上游原样的 `SKILL.md` + `README.md` + `LICENSE`，
+**不要手改**（改了会被下次 `update -g ub-mode` 冲掉，见 §5.9）。
+
+SKILL.md 正文提到三个质量闸门（crapper / dryer / mutator），但上游不提供安装器，
+而且它们**不在 PyPI 上**：`crapper` 404，`dryer` 与 `mutator` 在 PyPI 上是同名的无关包。
+所以本仓用 `uv tool install` 直接装上游 git commit，落在 `~/.local/bin/`（PATH 内）：
+
+| 闸门 | 上游 | pin（commit） |
+|---|---|---|
+| `crapper` | `unclebob/crapper` | `fdd0c01387e4211c74b23c2cdd11c06d90883838` |
+| `dryer` | `unclebob/dryer` | `ad371d460854b937039410d2c3889a4da94a753a` |
+| `mutator` | `unclebob/mutator` | `264dc965fa79b60942018143e7e323b517635a69` |
+
+pin 与安装逻辑都在 `home/.chezmoiscripts/run_after_40-install-ub-mode-tools.sh`：
+每次 `chezmoi apply` 跑一次，先读 `uv` 的 receipt 看 rev 对不对，对得上就跳过（不联网），
+对不上或没装才重装。mutator 要 import crapper 取函数名，所以 crapper 同时装进 mutator 的环境。
+
+```bash
+da                                            # diff-then-apply（顺带装闸门）
+command -v crapper dryer mutator              # 期望：三个都在 ~/.local/bin
+uv tool list                                  # 期望：crapper / dryer / mutator 各 v0.1.0
+```
+
+`mutator` 认的是「环境里能 import crapper」，跟上游 README 说的「把 crapper 克隆到 mutator 旁边」
+是两条路：前者不用克隆，后者要维护两份源码。
+
+
+### 3.5 ponytail
+
+**上游技能**，6 个全 AUTO（无 `disable-model-invocation`），装法同 §3.2 的规矩。上游自带
+十几种宿主的 adapter（`.cursor/`、`.windsurf/` 等），omp 用不到它们，`npx skills` 只取
+`skills/<name>/SKILL.md`，其余不落地：
+
+```bash
+npx skills@latest add DietrichGebert/ponytail -g -y -a pi \
+  -s ponytail -s ponytail-audit -s ponytail-debt -s ponytail-gain -s ponytail-help -s ponytail-review
+```
+
+它没有伴生工具链，装完即用；与 ub-mode 的分工（Ponytail 管「做多少」、ub-mode 管「做得
+对不对」）写在 `~/.agents/AGENTS.md` §3 的阶段路由里。
+
 ## 4. 更新
 
 ### 4.1 检查
@@ -211,12 +270,32 @@ git -C ~/.dotfiles pull && da       # 取上游改动并 diff-then-apply
 
 要回退某个版本：`git -C ~/.dotfiles revert <commit> && da`（见 §6）。
 
-### 4.4 更新后验收
+### 4.4 ub-mode
+
+技能本身走上游安装器（跟 §4.2 同样的理由：只点名更新，不裸 `update -g`）：
 
 ```bash
-npx skills@latest ls -g                    # 期望：mattpocock 组 27 行、General 组 14 行
-ls ~/.agents/skills | wc -l                # 期望：41
-omp skills list | wc -l                    # 期望：41
+npx skills@latest update -g ub-mode
+```
+
+三个闸门没有独立安装器，pin 在本仓的脚本里：改
+`home/.chezmoiscripts/run_after_40-install-ub-mode-tools.sh` 里的 SHA，再 `da`。
+脚本读 `uv` 的 receipt 判 rev，对得上就跳过，所以没改 pin 时 `da` 不联网。
+
+### 4.5 ponytail
+
+只点名更新 6 个名字（名单同 §3.5），别裸 `update -g`：
+
+```bash
+npx skills@latest update -g ponytail ponytail-audit ponytail-debt ponytail-gain ponytail-help ponytail-review
+```
+
+### 4.6 更新后验收
+
+```bash
+npx skills@latest ls -g                    # 期望：mattpocock 组 27 行、General 组 21 行
+ls ~/.agents/skills | wc -l                # 期望：48
+omp skills list | wc -l                    # 期望：48
 omp plugin list                            # 期望：空（本机不再有插件技能）
 
 omp read skill://to-spec | head -1         # 期望：[Skill file: …/.agents/skills/to-spec/SKILL.md]
@@ -224,6 +303,8 @@ omp read skill://tdd | head -1              # 同理指向 ~/.agents/skills/tdd
 omp read skill://research | head -1        # 同理指向 ~/.agents/skills/research
 omp read skill://grill-with-docs | head -1  # user-invoked 也能解析
 omp read skill://deep-research | head -1    # 期望指向 ~/.agents/skills/deep-research
+omp read skill://ub-mode | head -1         # 期望指向 ~/.agents/skills/ub-mode
+omp read skill://ponytail | head -1        # 期望指向 ~/.agents/skills/ponytail
 
 ls ~/.agents/skills/deep-research/         # 期望：SKILL.md agents evals references scripts tests
 ```
@@ -233,13 +314,22 @@ ls ~/.agents/skills/deep-research/         # 期望：SKILL.md agents evals refe
 ```bash
 cd /tmp && omp -p --mode=text --no-session --cwd /tmp \
   "List every skill name that appears in the <skills> block of your system prompt, one per line." \
-  | grep -c '^[a-z]'        # 期望：25
+  | grep -cx 'ponytail-review'   # 期望：1。模型偶发漏列，逐名校验比计数可靠；应为 32 = 48-16
 ```
 
-上游 27 个的 lock 记录（`.skill-lock.json` 里应正好 27 条 mattpocock 条目）：
+上游技能的 lock 记录（`.skill-lock.json` 里应正好 27 条 mattpocock + 1 条 ub-mode + 6 条 ponytail）：
 
 ```bash
 jq -r '.skills | keys[]' ~/.local/state/skills/.skill-lock.json | sort
+```
+
+ub-mode 的文件与上游一致（blob SHA 相同），三个闸门 rev 与 pin 一致：
+
+```bash
+git hash-object -t blob ~/.agents/skills/ub-mode/SKILL.md
+curl -fsSL https://api.github.com/repos/unclebob/ub-mode/contents/SKILL.md | jq -r .sha
+
+for t in crapper dryer mutator; do grep -o 'rev=[0-9a-f]*' ~/.local/share/uv/tools/$t/uv-receipt.toml; done
 ```
 
 自建技能过一遍规格闸门（frontmatter 只允许六个键；`version` 必须在 `metadata` 里）：
@@ -292,12 +382,29 @@ curl -fsSL https://api.github.com/repos/mattpocock/skills/contents/skills/produc
 11. **改了 `~/.agents/AGENTS.md` 要重开会话。** omp 在 session 启动时装载 context 文件，
     热会话里读到的还是旧版本。同理，技能列表变化（增删技能、装卸插件）也要重开会话才反映到
     system prompt。
+12. **ub-mode 的三个闸门不在 PyPI 上，别按包名装。** `crapper` 在 PyPI 404；`dryer`
+    （"coerce and serialize data structures"）和 `mutator`（"Mutates the value of a however
+    nested dictionary"）是同名的无关包——`pip install dryer` 装到的是别的东西。
+    只能从上游 git 装，本仓脚本做的就是这件事。
+13. **闸门不是 mise 管的。** `mise` 是本仓工具版本的唯一来源，但这三个没有 mise 可用的后端
+    （`pypi:` 后端 404，本机 `uv:` 后端因 vfox 的 lua 插件缺失直接报错），所以单独用
+    `uv tool install` 装，pin 写在 `run_after_40-install-ub-mode-tools.sh` 里。
+    代价是 `mise upgrade` 管不到它们。
 
 ## 6. 回滚 / 卸载
 
 ```bash
 # 上游 mattpocock：按名字移除（同时清 lock 记录与目录）
 npx skills@latest remove -g to-spec tdd research
+
+# 上游 ub-mode：同上
+npx skills@latest remove -g ub-mode
+
+# 上游 ponytail：同上（6 个名字一起删）
+npx skills@latest remove -g ponytail ponytail-audit ponytail-debt ponytail-gain ponytail-help ponytail-review
+
+# ub-mode 的三个闸门：删 uv tool（脚本还在，下次 apply 会装回来）
+uv tool uninstall crapper dryer mutator
 
 # 自建技能：回退 dotfiles 即可
 git -C ~/.dotfiles revert <commit> && da
