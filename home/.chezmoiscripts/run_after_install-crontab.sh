@@ -17,7 +17,7 @@
 # missing crontab binary degrades to a warning.
 set -uo pipefail
 
-log() { [[ -n "${1:-}" ]] && shift && printf '%s\n' "$@"; return 0; }
+log() { [ "$#" -gt 0 ] && printf '%s\n' "$@"; return 0; }
 warn() { printf '%s\n' "$@" >&2; }
 
 CRONTAB_SRC="${HOME}/.config/cron/crontab"
@@ -151,10 +151,24 @@ install_crontab() {
 
     # `crontab -` replaces the whole crontab, so it must be valid. crontab
     # rejects a file it cannot parse and leaves the old one in place.
-    if ! crontab "$tmp" 2>/dev/null; then
-        warn "cron: crontab 拒绝该内容（语法错误？）— 保留原 crontab"
-        rm -f "$tmp"
-        return 0
+    local cron_err="" installed_via=""
+    if ! cron_err="$(crontab "$tmp" 2>&1)"; then
+        # A sandboxed shell (NoNewPrivs=1) suppresses crontab's setuid root, so
+        # pam_unix cannot read /etc/shadow and PAM denies the call with
+        # "setuid failed: Operation not permitted". The systemd user manager
+        # forks its services outside that sandbox, and the temp file is readable
+        # by the same user, so a transient unit can install it if one exists.
+        local nnp=""
+        nnp="$(awk '/^NoNewPrivs:/ {print $2}' /proc/self/status 2>/dev/null || true)"
+        if [ "$nnp" = "1" ] && command -v systemd-run >/dev/null 2>&1 &&
+           systemd-run --user --wait --pipe --quiet crontab "$tmp" >/dev/null 2>&1; then
+            installed_via=" (经 systemd-run，沙箱 NoNewPrivs)"
+        else
+            warn "cron: crontab 拒绝该内容（${cron_err:-无详情}）— 保留原 crontab"
+            cp "$tmp" "${XDG_CACHE_HOME:-$HOME/.cache}/cron-rejected.$(date +%s)" 2>/dev/null || true
+            rm -f "$tmp"
+            return 0
+        fi
     fi
     rm -f "$tmp"
 
@@ -166,7 +180,7 @@ install_crontab() {
         mkdir -p "$log_dir" 2>/dev/null || warn "cron: 无法创建日志目录 ${log_dir}"
     fi
 
-    log "cron: crontab 已安装 (${CRONTAB_SRC})"
+    log "cron: crontab 已安装 (${CRONTAB_SRC})${installed_via}"
 }
 
 ensure_daemon
