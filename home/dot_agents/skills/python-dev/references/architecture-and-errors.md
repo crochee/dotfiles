@@ -360,7 +360,8 @@ async def count_failures(customers: list[str]) -> int:
 Use exceptions for control flow and failures become indistinguishable from bugs: `try` blocks widen to
 cover whole loops, and a genuine defect gets logged as "expected". Encode the outcome as
 `type Outcome[T] = Ok[T] | Err` (3.12+ alias syntax) with frozen members, so the caller must match to
-reach the value and an unhandled failure is a type error rather than a 500 at runtime.
+reach the value and an unhandled failure is a type error rather than a 500 at runtime. On a 3.11 floor,
+spell it `Outcome = Ok[T] | Err` with a `TypeVar`.
 
 ## Boundary mapping
 

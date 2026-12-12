@@ -3,7 +3,7 @@ name: python-dev
 description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers or mutation testing; shipping a FastAPI/Django service or a uv library; or diagnosing type, async, data, performance or security problems. Not for other toolchains. 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、uv 打包。"
 license: MIT
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 compatibility: "Examples require Python 3.15; the rules follow the project's `requires-python`."
 ---
 
@@ -42,6 +42,16 @@ runs. Gate the types first, then spend tests where they can actually fail.
 8. **Ship:** `pyproject.toml`, lock, build, image, rollout. *Exit:* every Verification command exits 0.
    → [shipping.md](references/shipping.md)
 
+## Output Contract
+
+| Deliverable | Must contain |
+|---|---|
+| Source | Files at final paths, the `pyproject.toml` diff with dependency bounds, and `py.typed` wherever the package is distributed. |
+| Public API | `Symbol \| Signature \| Purpose` per public change, annotations complete, error `code`s stable. |
+| Tests | The new test failing on reverted code, quoted; the property or integration test the risk required. |
+| Gate output | Verbatim `ruff check`, checker and `pytest` output with exit status, plus the baseline before and after. |
+| Packaging | Wheel and sdist names, `py.typed` in the wheel, image digest for a release change, `uv audit` result. |
+
 ## Risk to Gate
 
 | Risk | Owning layer | Gate |
@@ -74,8 +84,8 @@ runs. Gate the types first, then spend tests where they can actually fail.
    library declares a lower bound only and tracks latest in CI. `[PEP621]`
 9. Every new test fails when the implementation is reverted; an invariant gets a property test; the core
    modules get a mutation budget. Coverage alone is not evidence. `[MUT]`
-10. Containers: non-root, never `latest`, base minor equal to `requires-python`, `PYTHONUNBUFFERED=1`,
-    no runtime toolchain. `[UV]`
+10. Containers: non-root, never `latest`, base minor = the newest supported (the checker targets the
+    floor), `PYTHONUNBUFFERED=1`, no runtime toolchain. `[UV]`
 
 ## Review Mode
 
@@ -84,7 +94,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 | Gate actually blocks | `grep -n "continue-on-error\|\|\| true" .github/workflows/*.yml` — none | `[TY]` |
 | Suppression budget | `rg -o "type: ignore\|# noqa" src \| wc -l` — not higher than the baseline | `[RUFF]` |
 | No swallowed error | `ruff check --select BLE,TRY,EM,LOG,G .` | `[PEP8]` |
-| Fully annotated | The type checker reports zero diagnostics | `[PYRIGHT]` |
+| Fully annotated | The configured checker reports zero diagnostics, or the baseline did not rise | `[TY]` `[PYRIGHT]` |
 | Aware datetimes | `ruff check --select DTZ .` | `[DTZ]` |
 | No blocking call in `async` | `rg -n "time\.sleep\|requests\.\|open\(" src` — inspect callers | `[ASYN]` |
 | Injection sinks | `ruff check --select S .`; SQL is bound, sort keys are mapped | `[OWASP]` |
@@ -100,7 +110,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 |---|---|
 | [architecture-and-errors.md](references/architecture-and-errors.md) | Layers, workspace layout, circular imports, plugins, the SDK/app split, exceptions, boundary mapping. |
 | [patterns.md](references/patterns.md) | Version gates, typing depth, containers, enums, stdlib-vs-dependency, dataclasses, generators, paths. |
-| [static-analysis-and-types.md](references/static-analysis-and-types.md) | Ruff, ty/pyright/mypy choice, strictness ladder, progressive adoption, suppressions, stubs, `py.typed`. |
+| [static-analysis-and-types.md](references/static-analysis-and-types.md) | Ruff, the ty/pyright/mypy choice, the adoption ladder and baseline ratchet, suppressions, stubs, `py.typed`. |
 | [async-and-concurrency.md](references/async-and-concurrency.md) | asyncio vs threads vs processes; TaskGroup, timeouts, cancellation, queues, shutdown, free-threading. |
 | [data-and-storage.md](references/data-and-storage.md) | SQLAlchemy 2.1, unit of work, isolation, Alembic expand/contract, pooling, scaling queries, outbox, caching. |
 | [testing.md](references/testing.md) | **The test spine:** risk-to-layer, pytest 9, fixtures, Hypothesis, testcontainers, mutation, coverage, CI tiers. |

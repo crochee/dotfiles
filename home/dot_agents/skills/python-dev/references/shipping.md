@@ -64,8 +64,7 @@ module-name = "REPLACE-ME-PKG"
 | `setuptools` | An existing project, or `ext_modules` | Config leaks into `setup.py`; still correct |
 | `maturin` | A Rust extension via PyO3 | Builds the wheel and the ABI tags |
 
-The backend is not a feature decision: pick one that reads `pyproject.toml` and stop. The wheel's
-`Requires-Dist` comes from `pyproject.toml` — the lockfile is never consulted by a consumer's resolver.
+The wheel's `Requires-Dist` comes from `pyproject.toml`; the lockfile is never consulted by a consumer's resolver.
 
 ## uv workflow
 
@@ -146,6 +145,9 @@ builds the root, which here has no package — the flag is not optional.
   published minutes ago is a supply-chain risk, not an upgrade.
 - **`uv export --format requirements-txt --no-emit-project`** plus `--require-hashes` is the form for a
   production install that wants byte pinning.
+- **A lock conflict is resolved by re-locking**, never by hand-merging `uv.lock`: run `uv lock`, commit
+  the regenerated file, and read the diff. Hand-merged lock entries are a resolver state no tool
+  produced.
 
 ## Versioning and release
 
@@ -285,8 +287,10 @@ Why each line:
 - `--no-editable` installs the app into the venv as a snapshot, so the runtime stage needs no source tree
   and no build backend. `WORKDIR /app` is set in both stages because console scripts in `.venv/bin` carry
   the absolute path `/app/.venv/bin/python`.
-- The base image minor equals `requires-python`'s minor and no tag is ever `latest`; the non-root user is
-  created in the runtime stage only, since a builder-stage user does not exist here.
+- The base image minor is the **newest** version in the support matrix (for a library whose floor is
+  3.10, the image is 3.15), and no tag is ever `latest`; the type checker, by contrast, targets the
+  floor. The non-root user is created in the runtime stage only, since a builder-stage user does not
+  exist here.
 - `PYTHONUNBUFFERED=1` keeps container logs immediate; `PYTHONDONTWRITEBYTECODE=1` avoids writing
   `__pycache__` into a read-only layer.
 - **Distroless** (`gcr.io/distroless/python3-debian12`) removes the shell and the package manager; it
@@ -346,11 +350,11 @@ sign the digest if the registry supports it. A mutable tag is not a deploy artef
 - [ ] `ruff check .` and `ruff format --check .` exit 0.
 - [ ] The type gate exits 0 (zero errors, or the recorded baseline did not rise).
 - [ ] `pytest -q -m "not integration and not e2e"` exits 0 and the coverage floor did not drop.
-- [ ] `uv build --all-packages` produces the wheels; `py.typed` is inside the SDK wheel; `twine check` passes.
+- [ ] `uv build` (or `uv build --all-packages` in a workspace) produces the wheels; `py.typed` is inside the SDK wheel; `twine check` passes.
 - [ ] The wheel installs in a clean environment and the console script runs.
 - [ ] `uv audit` exits 0.
 - [ ] `docker build` succeeds; `docker run --rm <image> id -u` is not 0.
-- [ ] The image tag is a digest, not `latest`, and its minor matches `requires-python`.
+- [ ] The image tag is a digest, not `latest`, and its minor is the newest supported, not the declared floor.
 - [ ] `alembic upgrade head` runs against a scratch database and `alembic check` reports no pending revision.
 - [ ] `/livez`, `/readyz` and a `SIGTERM` drain behave under a slow request.
 - [ ] `python -X importtime -c "import myapp"` shows no I/O and no configured logging at import.

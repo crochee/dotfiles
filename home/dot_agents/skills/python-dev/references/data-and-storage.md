@@ -103,6 +103,11 @@ the use case never calls `commit()` — a use case that commits mid-way cannot b
 of `expire_on_commit=False` is staleness: an object read before the commit still holds pre-commit
 values, so re-read what you return.
 
+In a web framework, bind this to a **transaction middleware**, not a yield dependency: FastAPI's
+dependency teardown runs after the response is sent, so a commit there cannot change the status. The
+middleware wraps the endpoint, commits before the response starts, and maps a commit failure to a 5xx
+(see [services.md](services.md#dependencies)).
+
 Two rules that prevent most async ORM bugs:
 
 - **Never share a session across tasks.** `asyncio.gather` with one `AsyncSession` interleaves

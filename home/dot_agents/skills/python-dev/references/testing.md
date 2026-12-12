@@ -7,7 +7,7 @@ other, and a test that cannot fail is decoration.
 
 ## Contents
 
-- [Risk to layer](#risk-to-layer) · [Configuration](#configuration) · [Fixtures](#fixtures) · [Fakes over mocks](#fakes-over-mocks)
+- [Risk to layer](#risk-to-layer) · [Configuration](#configuration) · [Cases](#cases) · [Fixtures](#fixtures) · [Fakes over mocks](#fakes-over-mocks)
 - [Property tests](#property-tests) · [Integration with containers](#integration-with-containers) · [Database fixture](#database-fixture)
 - [Async tests](#async-tests) · [API and contract tests](#api-and-contract-tests) · [E2E](#e2e)
 - [Mutation testing](#mutation-testing) · [Coverage](#coverage) · [Parallel and fast](#parallel-and-fast)
@@ -70,11 +70,45 @@ filterwarnings = ["error"]
 - `filterwarnings = ["error"]` turns a deprecation into a failing test at the moment its cause is
   upgraded — the only cheap time to fix it. Add a narrow `ignore` with a reason and an upstream link
   when a dependency emits one you cannot fix.
+- **`xfail(strict=True)` is for a known bug with a link** — it fails the suite if the bug is fixed
+  without removing the marker. `skip` is for a platform that cannot run the test; a skip that hides a
+  broken feature is a deletion with better manners.
 - `timeout` needs `pytest-timeout`; without it one deadlock holds the whole `-n auto` job.
 - `asyncio_mode = "strict"` requires `@pytest.mark.asyncio` on every async test; `auto` collects them
   without the marker — pick one for the whole suite, never per file.
+- **Tests are inside the type gate**: `include = ["src", "tests"]`. A fixture annotated `Iterator[T]`
+  that yields a `Session`, or a factory whose return type drifted, is a bug the checker catches for
+  free. Type-checking tests is also what keeps a fake honest against its protocol.
 - `asyncio_default_fixture_loop_scope` is pinned deliberately: the plugin derives it from fixture
   scope, and a future default change would silently alter what a session fixture shares.
+
+## Cases
+
+A table of cases with named ids beats a loop: the failure output says which input broke.
+
+```python
+# tests/test_text.py — requires pytest >= 9.2
+import pytest
+
+from mypkg.text import slugify
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("Hello World", "hello-world"), ("  Trim  Me  ", "trim-me"), ("UPPER", "upper")],
+    ids=["spaces", "padded", "uppercase"],
+)
+def test_slugify(value: str, expected: str) -> None:
+    assert slugify(value) == expected
+```
+
+- **One axis per `parametrize`**; a cross-product is intended only when both axes matter, and
+  `pytest.param(..., marks=pytest.mark.slow)` tags a single case.
+- **pytest 9 subtests** cover a loop whose cases are known only at runtime (`with subtests.test(...)`);
+  each failure is reported separately instead of stopping at the first assert.
+- **Floats compare with `pytest.approx`**, never `==`: `assert total == pytest.approx(0.3)`.
+- A case that once failed stays in the table: the parametrized case is the regression test, with no
+  second test to drift.
 
 ## Fixtures
 
@@ -412,7 +446,7 @@ test fails. Survivors are assertions you did not write.
 |---|---|---|---|
 | `mutmut` (3.8+) | In-place, function-level mutants; incremental cache | Fast, a browser UI, good default operators | Cannot mutate inside or remove a decorated function — blind to decorators and whole-function deletion |
 | `cosmic-ray` | Operator-based, separate execution session; distributed workers | More operators, class/module level | An in-place runner killed by a timeout can leave the mutated source on disk — run it in a disposable checkout |
-| `mutmut` + `pytest-xdist` | Mutants run in parallel | The only way a large module finishes in CI time | Same decorated-function blind spot |
+| `mutmut` with `process_isolation` | Mutants run in parallel; `forkserver` per worker | A large module finishes in CI time | Adding xdist inside a mutant multiplies processes for one test run; the parallelism belongs to mutmut |
 
 ```toml
 # pyproject.toml — mutmut 3 reads the paths from here, not from the command line
@@ -471,8 +505,7 @@ pytest --cov --cov-report=term-missing
 - Raise the floor when the number rises; never lower it in the same commit that removes tests.
 - **Diff coverage** is the useful per-change gate: the lines a PR adds are covered, while legacy debt
   is left alone. Whatever the tool, the question is "did this change ship untested lines".
-- A branch that cannot be reached is better deleted than covered; `# pragma: no cover` on a defensive
-  branch needs a comment saying why the branch exists.
+- A branch that cannot be reached is better deleted than covered.
 
 ## Parallel and fast
 

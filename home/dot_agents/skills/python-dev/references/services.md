@@ -80,12 +80,15 @@ design: the outermost layer sees the raw request and the final response.
 | 2 | Request id + access log | Every later layer's log line and error should carry the id |
 | 3 | CORS | A browser preflight must succeed before auth rejects it |
 | 4 | Security headers (HSTS, nosniff, frame options) | Applied even to 4xx/5xx responses |
-| 5 | Authentication | Establishes the principal before authorization |
-| 6 | Authorization / tenant resolution | Route-level checks, per-object checks in the use case |
-| 7 | Body size / rate limit | Reject cheaply, before parsing |
-| 8 | Exception → response mapping | Turns an `AppError` into `{code, message}` |
+| 5 | Body size / rate limit | Reject cheaply, before parsing or hashing a token |
+| 6 | Authentication | Establishes the principal before authorization |
+| 7 | Authorization / tenant resolution | Route-level checks, per-object checks in the use case |
+| 8 | Exception handling (framework-level) | Turns an `AppError` into `{code, message}` |
 | 9 | Router | The handler |
 
+- **Rate limiting goes before authentication**, so a credential-stuffing flood is rejected without a
+  password hash or a token verification; the login endpoint additionally gets its own limiter keyed by
+  identity and IP.
 - A middleware that raises before the exception handler is installed produces a bare 500 with a
   traceback; install the error handler (or use the framework's) at the framework level.
 - A middleware that buffers the body breaks streaming uploads and SSE; check `Content-Type` before
@@ -98,6 +101,8 @@ design: the outermost layer sees the raw request and the final response.
 from uuid import uuid4
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from myapp.observability.logging_setup import request_id as request_id_var
 
 REQUEST_ID = b"x-request-id"
 
@@ -115,13 +120,17 @@ class RequestIdMiddleware:
         headers = dict(scope["headers"])
         request_id = headers.get(REQUEST_ID, uuid4().hex.encode()).decode()
         scope.setdefault("state", {})["request_id"] = request_id
+        token = request_id_var.set(request_id)   # logging and tracing read this
 
         async def send_with_id(message: Message) -> None:
             if message["type"] == "http.response.start":
                 message.setdefault("headers", []).append((REQUEST_ID, request_id.encode()))
             await send(message)
 
-        await self.app(scope, receive, send_with_id)
+        try:
+            await self.app(scope, receive, send_with_id)
+        finally:
+            request_id_var.reset(token)
 ```
 
 The id belongs in a `ContextVar` as well as the scope, so logging and tracing pick it up without
@@ -142,9 +151,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """One session per request; rolled back if the handler raises."""
+    """Read-only dependency: the session closes with the request.
+
+    For writes this is the wrong seam: the dependency's exit runs after the
+    response has been sent, so `session.begin()`'s commit can no longer change
+    the status. Commit in the endpoint, or use a transaction middleware.
+    """
     factory = request.app.state.session_factory
-    async with factory() as session, session.begin():
+    async with factory() as session:
         yield session
 
 
@@ -153,7 +167,10 @@ CurrentSession = Annotated[AsyncSession, Depends(get_session)]
 
 - **`Annotated` aliases** keep handlers readable and make the dependency reusable.
 - **A yield dependency's cleanup runs after the response is sent** — do not close a resource the
-  response body still streams. For a streaming response, close inside the generator that produces it.
+  response body still streams, and **do not commit a write there**: the client already has the 200, so
+  a failed commit is invisible to it. Commit inside the endpoint before returning, or wrap the endpoint
+  in a transaction middleware that commits before the response starts. A read-only handler may keep
+  the policy in the dependency; a write belongs to the unit of work.
 - **Override in tests** with `app.dependency_overrides[get_session] = fake_session`: the override is
   the seam, and it exercises the real routing and serialization.
 - **Never build the graph inside `Depends`**: a dependency that constructs a client per request is
@@ -192,8 +209,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
         status = STATUS.get(exc.code, 500)
-        if status >= 500:
+        if status == 500:
             logger.exception("unhandled app error", extra={"code": exc.code})
+        elif status >= 500:
+            logger.warning("dependency unavailable", extra={"code": exc.code})
         return JSONResponse(
             status_code=status,
             content={"code": exc.code, "message": str(exc) if status < 500 else "internal error"},
@@ -290,23 +309,16 @@ shedding converts a traffic spike into an OOM.
 | Body | Max size | Reverse proxy **and** application; a proxy-only limit disappears when the service is called directly |
 
 ```python
-# src/myapp/entrypoints/limits.py — requires starlette >= 0.40
+# src/myapp/entrypoints/limits.py — requires-python >= 3.11
 import asyncio
-from collections.abc import Awaitable, Callable
-from typing import TypeVar
 
-T = TypeVar("T")
+# One gate per process, sized from the dependency's own connection limit.
+UPSTREAM_GATE = asyncio.Semaphore(32)
 
 
-def limiter(limit: int) -> Callable[[Callable[[], Awaitable[T]]], Awaitable[T]]:
-    """Cap in-flight calls to one dependency: the queue is bounded, not the memory."""
-    gate = asyncio.Semaphore(limit)
-
-    async def run(call: Callable[[], Awaitable[T]]) -> T:
-        async with gate:
-            return await call()
-
-    return run
+async def call_upstream() -> str:
+    async with UPSTREAM_GATE:      # queue here, fail at the timeout above, never buffer
+        return "ok"
 ```
 
 - **Load shedding**: when the queue is full, return 503 with `Retry-After`, fast. Queueing unboundedly

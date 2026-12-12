@@ -91,8 +91,8 @@ def safe_path(root: Path, user_path: str) -> Path:
   race between the check and the open.
 - **Zip slip**: `zipfile.ZipFile.extractall` normalises `..` on modern Python, but `extract(member)`
   with a crafted name is still a risk — extract member by member through `safe_path`.
-- **Tar**: use `tarfile.filter="data"` (3.12+) or the `data_filter` explicitly; the default extracted
-  device files and absolute paths for decades.
+- **Tar**: pass `filter="data"` to `extractall()` (3.12+) or `tarfile.data_filter` explicitly; the
+  default extracted device files and absolute paths for decades.
 - **Filename to shell**: never pass an uploaded filename to a shell; generate a UUID name and store the
   original as metadata.
 - **Content-type is a claim**, not a fact: validate the magic bytes for an upload that will be parsed,

@@ -50,7 +50,8 @@ jobs:
           cache-dependency-glob: uv.lock
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run pytest -q -m "not integration and not e2e" --cov --cov-report=term-missing
+      # The floor is a repository file, ratcheted up and never lowered in a test-removing commit.
+      - run: uv run pytest -q -m "not integration and not e2e" --cov --cov-report=term-missing --cov-fail-under="$(cat .coverage-floor 2>/dev/null || echo 0)"
       - run: uv build
       - name: py.typed must ship in the wheel
         run: |

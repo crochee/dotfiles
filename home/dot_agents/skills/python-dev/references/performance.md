@@ -49,8 +49,9 @@ job with `time` plus a memory profile; a service with `py-spy` on the live proce
 
 ```bash
 python -X importtime -c "import myapp" 2>&1 | sort -k2 -n | tail -20
-python -m profiling.sampling run script.py --output /tmp/profile.json
-python -m profiling.sampling attach 12345 --dump
+python -m profiling.sampling run script.py
+python -m profiling.sampling attach 12345
+python -m profiling.sampling dump 12345
 py-spy top --pid 12345
 py-spy dump --pid 12345
 python -X dev -m myapp
@@ -127,6 +128,9 @@ Most "Python is slow" reports are I/O shape, not interpreter speed.
 - **Lazy imports** (3.15, PEP 810) defer a module until first use; `TYPE_CHECKING` imports and
   `importlib.util.find_spec` are the pre-3.15 equivalents. A heavy import that only one subcommand
   needs belongs inside that function.
+- **Laziness moves failure, it does not remove it**: an `ImportError`, an import-time side effect or a
+  registry registration now happens on first use, possibly in a request. Mark leaf dependencies lazy;
+  keep the module whose import wires something eager.
 - **`python -S`** skips `site`; not a production fix, but it measures how much `site` costs.
 - **A server pays startup once**, a CLI pays it on every invocation, a serverless function pays it per
   cold start. The budget differs by an order of magnitude.

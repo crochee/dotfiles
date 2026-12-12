@@ -271,7 +271,8 @@ if __name__ == "__main__":
 `default_factory` (not `default=`) is required for any call-time or mutable value: `default=now()`
 freezes one timestamp at class-definition time. `datetime.now(UTC)` is the 3.11+ form; on 3.10 and
 earlier it is `datetime.now(timezone.utc)`, and the project's floor decides which spelling appears.
-`slots=True` plus `functools.cached_property` raises `TypeError` at decoration time — pick one.
+`slots=True` plus `functools.cached_property` raises `TypeError` on the first attribute access (there is
+no `__dict__` to cache into) — pick one.
 
 **Dataclass vs pydantic vs attrs.** Dataclass for values built inside the process from already-typed
 data. Pydantic for values built from *outside*: it validates, coerces and reports every field error at

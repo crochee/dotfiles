@@ -8,8 +8,8 @@ because the runtime has already forgotten the annotation by the time the test ru
 ## Contents
 
 - [Why the gate comes first](#why-the-gate-comes-first) · [Ruff](#ruff) · [Type checker choice](#type-checker-choice)
-- [ty](#ty) · [pyright](#pyright) · [mypy](#mypy) · [Strictness ladder](#strictness-ladder)
-- [Progressive adoption](#progressive-adoption) · [Suppressions](#suppressions) · [Stubs and py.typed](#stubs-and-pytyped)
+- [ty](#ty) · [pyright](#pyright) · [mypy](#mypy) · [Progressive adoption](#progressive-adoption)
+- [Suppressions](#suppressions) · [Stubs and py.typed](#stubs-and-pytyped)
 - [Performance](#performance) · [Pre-commit and CI](#pre-commit-and-ci) · [What types cannot catch](#what-types-cannot-catch)
 
 ## Why the gate comes first
@@ -114,7 +114,9 @@ Rules that apply whichever you pick:
 
 - The checker runs with the project's **real** environment (`uv run ty check`, `uv run pyright`), not
   a system interpreter; otherwise every third-party import is unresolved and the gate is noise.
-- One `pythonVersion`/`python-version` = the project's floor, not the developer's machine.
+- One `pythonVersion`/`python-version` = the project's **floor**, not the developer's machine: checking
+  against the floor is what catches a 3.16-only API or a removed 3.9 spelling. The container, by
+  contrast, runs the newest supported minor (see [shipping.md](shipping.md#container)).
 - The checker fails CI. `continue-on-error: true`, `|| true`, and a `ty check || echo done` step are
   all the same mistake.
 - Migrating checkers is a project, not a cleanup: the new one will report errors the old one did not
@@ -133,13 +135,18 @@ python-version = "3.15"
 include = ["src", "tests"]
 exclude = ["migrations"]
 
-[tool.ty.rules]
-# A rule code is a category: silence the category you have decided about, not the line.
-unresolved-import = "ignore"        # only if a dependency genuinely has no importable module
+[tool.ty.analysis]
+# A generated module with no importable shape: typed as Any at the import, not per call site.
+allowed-unresolved-imports = ["some_generated_module"]
+
+[tool.ty]
+# ty 1.4: record the existing diagnostics and fail only when the count rises.
+baseline = "ty-baseline.json"
 ```
 
 ```console
 ty check                          # the gate
+ty check --update-baseline        # adopt on an existing tree: record today's errors once
 ty check --output-format concise  # one line per diagnostic, for CI logs
 ty check src/domain               # one package: the first slice of a progressive rollout
 ty check --add-ignore             # generate # ty: ignore[rule] at existing errors (adoption only)
@@ -148,10 +155,15 @@ ty check --fix                    # apply the safe fixes
 
 - Suppress with `# ty: ignore[invalid-argument-type]`; the code is mandatory, so a suppression that
   stops applying is visible and removable.
+- ty **honours `type: ignore` by default** (`respect-type-ignore-comments = true`), so an existing
+  mypy suppression keeps working during migration; `ty: ignore` is the native form, and turning the
+  option off is how you force a clean conversion.
 - ty's inference is more aggressive than mypy's: it infers `TypedDict` literals and conjoined
   protocols, so a `dict` that mypy accepted as `Any`-ish can now be rejected. Read the diagnostic
   before reaching for the ignore.
 - `ty` ships an LSP; the editor shows the same diagnostics as CI, which is the point of one checker.
+- The baseline is the ratchet in its cleanest form (`ty check --update-baseline`); it is in preview, so
+  pin ty and regenerate it deliberately when the format changes.
 
 ## pyright
 
@@ -178,8 +190,8 @@ reportUnusedImport = true
 | `strictListInference`, `strictDictionaryInference` | Empty containers infer `Unknown` instead of `Any` | Keep on; `Any` is the thing strict mode exists to remove |
 
 `basedpyright` adds `--writebaseline` and `--baseline`: a JSON file of accepted errors that CI checks
-against, so the count can only fall. That is the cleanest implementation of the ratchet in this
-document; use it if you adopt basedpyright.
+against, so the count can only fall. ty 1.4 has the same mechanism (preview). Whichever checker you
+choose, the ratchet is a file in the repository, not a promise in a document.
 
 ## mypy
 
@@ -214,34 +226,28 @@ mypy --output json . | jq length   # the baseline count CI compares against
 - For a library's public surface, `python -m mypy.stubtest <pkg>` compares the stubs to the runtime and
   finds the drift neither the checker nor the tests see.
 
-## Strictness ladder
-
-Adopt in this order. Each rung is a commit; skipping straight to the top produces a diff nobody
-reviews and a gate somebody disables.
-
-| Rung | Setting | Cost | Signal |
-|---|---|---|---|
-| 0 | `ruff check` + `ruff format --check` | Hours | Style and the bugbear bugs |
-| 1 | Type checker on `src/new_package` only, zero errors | Days | New code is typed |
-| 2 | Error count recorded; CI fails when it rises | Days | Legacy drift stops |
-| 3 | Whole `src/` checked, baseline falling each sprint | Weeks | The type model is real |
-| 4 | `strict`/`--strict` everywhere, tests annotated | Weeks | `Any` is gone from the interior |
-| 5 | `reportUnnecessaryTypeIgnoreComment`, `warn_unused_ignores`, suppression budget at zero | Ongoing | Suppressions cannot outlive their cause |
-
-Rung 2 is the one most projects skip, and it is the one that decides the outcome: without a ratchet, a
-tree at 400 errors stays at 400-plus-one forever.
-
 ## Progressive adoption
+
+Each rung is a commit; skipping straight to rung 2 produces a diff nobody reviews and a gate somebody
+disables. Rung 2 decides the outcome: without a ratchet, a tree at 400 errors stays at 400-plus-one
+forever.
+
+| Rung | Setting | Exit criterion |
+|---|---|---|
+| 0 | `ruff check` + `ruff format --check` | Style and bugbear findings at zero |
+| 1 | Type checker on the new package only | New code is typed |
+| 2 | Recorded error count; CI fails when it rises | Legacy drift stops |
+| 3 | Whole `src/` included, baseline falling each sprint | The type model is real |
+| 4 | `strict`/`--strict` everywhere, tests annotated | `Any` is gone from the interior |
+| 5 | Unused suppressions fail the build | Suppressions cannot outlive their cause |
 
 1. **Baseline.** Run the gate as-is, record the count (`mypy --output json | jq length`,
    `ty check --output-format concise | wc -l`, basedpyright `--writebaseline`). Commit the number.
 2. **Stop the bleeding.** CI fails when the count rises. New code is checked strictly from this commit
-   on; a new module joins `include`, an old one leaves `ignore_errors` only when it reaches zero.
+   on; a module leaves `ignore_errors` only when it reaches zero.
 3. **One package per change.** `ty check src/domain` or `mypy src/domain`; keep the baseline falling.
-4. **Suppress with a code and a reason.** `# type: ignore[attr-defined]  # vendor stub is wrong` —
-   the reason is for the next reader, and the code is what retires it.
-5. **Delete the override** in the same change that makes the module clean. An override that outlives
-   its module is the sediment that makes the next adoption impossible.
+4. **Suppress with a code and a reason**, and delete the override in the same change that makes the
+   module clean. An override that outlives its module is the sediment that blocks the next adoption.
 
 ## Suppressions
 
