@@ -1,28 +1,49 @@
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 
-# containerd mirrors match host-side /etc/docker/daemon.json (k8s/host/daemon.json).
-# Upstreams are HTTPS with default empty creds — no [registry.configs.*] block needed.
+# Node image pinned to the DaoCloud mirror. kind only pulls when the ref is
+# missing locally (`docker inspect --type=image`), so pre-pull it once on the
+# host and cluster creation never touches Docker Hub:
+#
+#   docker pull docker.m.daocloud.io/kindest/node:v1.37.0
+#
+# Docker Hub blob downloads are throttled to tens of KB/s on this network;
+# a 388 MB node image from docker.io never finishes.
+# Keep the tag in sync with the kind release's default image (v0.33.0 -> v1.37.0).
+# DaoCloud recipe: https://github.com/DaoCloud/public-image-mirror ("加速安装 kind")
+#
+# containerd mirrors: kind v0.33.0 node images ship containerd 2.3.4 but a
+# version = 2 config.toml using the io.containerd.grpc.v1.cri plugin IDs, so
+# patches below keep that same v2 layout (containerd converts it on load).
+# `registry.mirrors` makes containerd fall back to client-side pull instead of
+# the transfer-service — expected on containerd 2.1+, not an error.
 containerdConfigPatches:
   - |-
-    [plugins."io.containerd.grpc.v1.cri".registry]
-      [plugins."io.containerd.grpc.v1.cri".registry.mirrors]
-        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."docker.io"]
-          endpoint = ["https://docker.mirrors.ustc.edu.cn", "https://hub-mirror.c.163.com", "https://dockerproxy.1panel.live", "https://docker.m.daocloud.io", "https://dockerhub.icu"]
-        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."quay.io"]
-          endpoint = ["https://quay.mirrors.ustc.edu.cn"]
-        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."gcr.io"]
-          endpoint = ["https://gcr.mirrors.ustc.edu.cn", "https://registry.aliyuncs.com/google_containers"]
+    [plugins."io.containerd.grpc.v1.cri".registry.mirrors]
+      [plugins."io.containerd.grpc.v1.cri".registry.mirrors."docker.io"]
+        endpoint = ["https://docker.m.daocloud.io", "https://docker.1ms.run"]
+      [plugins."io.containerd.grpc.v1.cri".registry.mirrors."registry.k8s.io"]
+        endpoint = ["https://k8s.m.daocloud.io"]
+      [plugins."io.containerd.grpc.v1.cri".registry.mirrors."gcr.io"]
+        endpoint = ["https://gcr.m.daocloud.io"]
+      [plugins."io.containerd.grpc.v1.cri".registry.mirrors."ghcr.io"]
+        endpoint = ["https://ghcr.m.daocloud.io"]
+      [plugins."io.containerd.grpc.v1.cri".registry.mirrors."quay.io"]
+        endpoint = ["https://quay.m.daocloud.io"]
 
-# 1 control-plane + 5 workers. Extra workers isolate daemons and stateful workloads
-# from single-node restarts.
 nodes:
   - role: control-plane
+    image: docker.m.daocloud.io/kindest/node:v1.37.0
   - role: worker
+    image: docker.m.daocloud.io/kindest/node:v1.37.0
   - role: worker
+    image: docker.m.daocloud.io/kindest/node:v1.37.0
   - role: worker
+    image: docker.m.daocloud.io/kindest/node:v1.37.0
   - role: worker
+    image: docker.m.daocloud.io/kindest/node:v1.37.0
   - role: worker
+    image: docker.m.daocloud.io/kindest/node:v1.37.0
 
 networking:
   # Keep kindnet (default). To swap CNIs, set disableDefaultCNI: true + podSubnet,

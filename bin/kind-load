@@ -1,0 +1,43 @@
+#!/bin/bash
+# kind-load: `kind load docker-image` replacement for Docker 29+.
+#
+# Docker 29 stores images in containerd's content store and `docker save` then
+# writes an OCI index that lists every platform of the image. `ctr images
+# import --all-platforms` — which is what `kind load docker-image` runs inside
+# each node — requires all of those blobs in the tar, so multi-arch images fail
+# with `content digest sha256:…: not found`.
+#   https://github.com/kubernetes-sigs/kind/issues/3795
+#   https://github.com/kubernetes-sigs/kind/issues/4066
+#
+# Saving a single platform drops the foreign manifests from the index, so the
+# import succeeds. Same mechanism kind uses, minus the multi-arch index.
+#
+# usage: bin/kind-load <image> [--name <cluster>]
+
+set -euo pipefail
+
+image=${1:?usage: kind-load <image> [--name <cluster>]}
+shift
+
+name=kind
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --name)
+            name=${2:?--name needs a value}
+            shift 2
+            ;;
+        *)
+            echo "unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+docker image inspect "$image" >/dev/null
+
+for node in $(kind get nodes --name "$name"); do
+    echo "loading $image into $node"
+    docker save --platform linux/amd64 "$image" |
+        docker exec -i --privileged "$node" \
+            ctr -n k8s.io images import --digests --snapshotter=overlayfs -
+done
