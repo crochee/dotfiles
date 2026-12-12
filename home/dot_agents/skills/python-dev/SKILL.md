@@ -1,6 +1,6 @@
 ---
 name: python-dev
-description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers or mutation testing; building a FastAPI/Django/SQLAlchemy service or a pydantic boundary; shipping a uv library or container; or diagnosing type, asyncio, data, performance or security problems. Not for other toolchains or HTTP contract design (api-design). 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、SQLAlchemy、uv 打包。"
+description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers, LLM replay or mutation testing; building a FastAPI/Django/SQLAlchemy service or a pydantic boundary; shipping a uv library or container; or diagnosing type, asyncio, data, performance or security problems. Not for other toolchains or HTTP contract design (api-design). 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、SQLAlchemy、uv 打包。"
 license: MIT
 metadata:
   version: "2.1.0"
@@ -113,7 +113,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 | [static-analysis-and-types.md](references/static-analysis-and-types.md) | Ruff, the ty/pyright/mypy choice, the adoption ladder and baseline ratchet, suppressions, stubs, `py.typed`. |
 | [async-and-concurrency.md](references/async-and-concurrency.md) | asyncio vs threads vs processes; TaskGroup, timeouts, cancellation, queues, shutdown, free-threading. |
 | [data-and-storage.md](references/data-and-storage.md) | SQLAlchemy 2.1, unit of work, isolation, Alembic expand/contract, pooling, scaling queries, outbox, caching. |
-| [testing.md](references/testing.md) | **The test spine:** risk-to-layer, pytest 9, fixtures, Hypothesis, testcontainers, mutation, coverage, third-party stubs and drift probes, CI tiers. |
+| [testing.md](references/testing.md) | **The test spine:** risk-to-layer, pytest 9, fixtures, Hypothesis, testcontainers, mutation, coverage, third-party stubs and drift probes, LLM replay with invariant assertions, CI tiers. |
 | [services.md](references/services.md) | FastAPI/Django choice, lifespan, middleware, DI, error mapping, auth, background work, health, workers. |
 | [observability.md](references/observability.md) | Logging, correlation, metrics, OpenTelemetry, SLO burn-rate alerts, error tracking, production profiling. |
 | [performance.md](references/performance.md) | Profiling tools, where Python is slow, batching, memory, startup, the extension ladder, benchmarks, load tests. |

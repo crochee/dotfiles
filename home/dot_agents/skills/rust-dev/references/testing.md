@@ -12,6 +12,7 @@
 - [Integration and end-to-end tests](#integration-and-end-to-end-tests)
 - [Contract testing](#contract-testing)
 - [External APIs you cannot run](#external-apis-you-cannot-run)
+- [LLM APIs: non-deterministic output](#llm-apis-non-deterministic-output)
 - [Table-driven tests with rstest](#table-driven-tests-with-rstest)
 - [Snapshot and compile-fail UI tests: insta and trybuild](#snapshot-and-compile-fail-ui-tests-insta-and-trybuild)
 - [Mocking: sans-IO test-util vs mockall](#mocking-sans-io-test-util-vs-mockall)
@@ -64,6 +65,7 @@ Deny warnings through Cargo (`CARGO_BUILD_WARNINGS=deny`, Rust 1.97+) rather tha
 | **Service E2E** | Single-binary `tests/e2e/main.rs` driving the real router or binary: `testcontainers`/`#[sqlx::test]`, `wiremock`, `reqwest`/`tonic` client | Any service whose wiring, serialization, DB behavior, or side effects need proof | Real sockets, real DB, real serialization, real routing, real side effects |
 | **Contract** | `pact_consumer` + `pact_verifier`/`pact_verifier_cli`, or schema + golden fixtures | Every cross-service or cross-team boundary | That a provider never silently breaks a consumer |
 | **External API (no sandbox)** | `wiremock` stub at the wire + a scheduled `#[ignore]` probe | A third party you cannot run, start or verify | Well-formed requests, and drift is *detected*, not blocked |
+| **LLM output** | Committed fixture + invariant checks | A model whose output is a sample | Shape and business rules hold; wording is not asserted |
 | **Property** | `proptest` (+ `proptest-state-machine`) | Parsers, codecs, serializers, core algorithms, state machines | Invariants across inputs no hand-written case imagined |
 | **Snapshot** | `insta` | CLI/HTTP output, rendered diagnostics, proc-macro expansion, JSON/TOML payloads | Stability of complex output without brittle `assert_eq!` |
 | **Mock / stub** | `mockall` on traits you own; prefer real doubles | Only where no real double exists (no in-memory impl, fake clock, temp dir) | Isolation of a trait seam — nothing else |
@@ -205,6 +207,34 @@ layers. Only the drift probe stays off the merge gate.
 - **The PR never touches the real host**, not even once: rate limits, quotas and provider flakes would
   turn the gate into a coin flip. The probe owns the real call, sends the smallest possible read,
   respects the limit, and keeps the last-good payload for comparison.
+
+## LLM APIs: non-deterministic output
+
+An LLM response is a sample, not a value — even at `temperature=0` it changes between model versions.
+Asserting a literal value is a false red when the wording moves, and a false green once it is relaxed
+to `contains("amount")`. Assert the **invariant**; treat provider failure as its own risk.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| Record/replay | Yes | The real client, serde and SSE consumption run offline and deterministically | Committed JSON/SSE fixtures replayed by `wiremock` |
+| Protocol stub | Yes | Request shape, tool calls, error branches | `llmposter` (OpenAI/Anthropic/Gemini) or `wiremock` |
+| Invariants | Yes | Shape and business rules hold, not wording | `serde` + `jsonschema` + explicit checks |
+| Resilience | Yes, or a dedicated suite | `429`/`5xx`/timeout/stream cut → retry, bounded backoff, degrade, fail closed | `llmposter` failure injection and streaming chaos; `tokio::time::pause` |
+| Drift probe | No — scheduled | The provider still matches the schema | `#[ignore]` probe, one or two real calls |
+
+- **Record once, replay forever.** Rust has no VCR-style transport recorder among the maintained tools;
+  capture the JSON (and the SSE frames) into `tests/fixtures/`, replay through
+  `wiremock` with matching request assertions, and snapshot the decoded struct with `insta`. Re-record
+  on a model bump and on a schedule.
+- **Check the invariant, never the wording.** Deserialize into the typed model, validate required
+  fields/types/enums, reject system-prompt leakage, and check the business rule (non-negative amount,
+  conserved total, the action actually invoked).
+- **Pin the model id** in the fixture: the provider never promised that one input yields one output.
+- **Resilience is a separate layer.** `llmposter` injects `429`/`5xx`, delay and streaming chaos;
+  assert the attempt count and a bounded backoff with `tokio::time::pause`, and that a stream cut
+  surfaces as an error rather than a partial success.
+- **Inputs are generated, not outputs** — `proptest` drives the invariant.
+- **Only the scheduled probe sees provider drift**; it alerts, and it never blocks a merge.
 
 ## Table-driven tests with rstest
 

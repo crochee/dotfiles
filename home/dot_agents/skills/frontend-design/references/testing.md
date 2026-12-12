@@ -12,6 +12,7 @@
 - [E2E: the money path](#e2e-the-money-path)
 - [Contract tests](#contract-tests)
 - [External APIs you cannot run](#external-apis-you-cannot-run)
+- [LLM APIs: non-deterministic output](#llm-apis-non-deterministic-output)
 - [Accessibility tests](#accessibility-tests)
 - [Type tests](#type-tests)
 - [Micro-frontend boundaries](#micro-frontend-boundaries)
@@ -43,6 +44,7 @@ A test on the wrong layer is worse than none: it is green while the real composi
 | Money path across pages and auth | E2E | Playwright | Only a real browser proves the journey |
 | API field renamed by a backend team | Contract | Pact | Neither side's tests see the other |
 | Third-party API with no sandbox | Integration stub + scheduled probe | MSW now; a nightly real call later | The wiring executes, and drift is *detected*, not blocked |
+| LLM output wording or shape changed | Recorded replay + invariants | MSW fixtures + Zod `.safeParse()` | Shape and business rules hold; prose is never asserted |
 | Contrast, focus, announcements, keyboard | Accessibility | axe + keyboard walk | Machine-checkable subset + human path |
 | Public type contract narrowed | Type test | `tsd` / `expectTypeOf` | Compilation succeeds either way |
 | Remote fails to load in the host shell | Cross-boundary E2E | Playwright against the host | Each remote's tests pass in isolation |
@@ -266,6 +268,32 @@ into three layers. Everything except the drift probe is a PR gate.
   uses, and alerts. Where a spec exists, `oasdiff breaking` between the last-good and current document
   is cheaper. Failure pages the owner; it never blocks a merge.
 - **No PR touches the real endpoint**: rate limits and provider flakes would make the gate a coin flip.
+
+## LLM APIs: non-deterministic output
+
+An LLM reply is a sample, not a value: even `temperature=0` shifts between model versions. A literal comparison both misfires on rephrasing and, once loosened to `toContain`, stops noticing
+type drift. Validate the **invariant**; treat provider failure as its own risk.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| Record/replay | Yes | The real SDK, fetch and streaming path run offline and deterministically | MSW handlers over committed JSON/SSE fixtures |
+| Protocol stub | Yes | Request shape, headers, error branches | MSW handlers in the OpenAI/Anthropic wire format |
+| Invariants | Yes | Shape and business rules hold, not wording | Zod `.safeParse()` + explicit checks |
+| Resilience | Yes, or a dedicated suite | `429`/`5xx`/timeout/stream cut → retry, bounded backoff, degrade, fail closed | MSW `HttpResponse.json(..., { status: 429 })`, `delay()`, `HttpResponse.error()`, a stream that errors mid-body |
+| Drift probe | No — scheduled | The provider still matches the schema | A nightly Node job + the same Zod schema |
+
+- **Record once, replay forever.** Capture the response JSON (and the SSE frames) into committed
+  fixtures and replay them through MSW. Mastra's `@internal/llm-recorder` is prior art for the pattern,
+  not a public dependency; a small recorder script plus MSW handlers is the portable version.
+- **Validate the invariant, not the prose.** Parse with the same Zod schema the client uses, then check
+  the business rule (non-negative amount, conserved total, the action actually invoked); reject
+  system-prompt leakage and unknown fields where the contract is closed.
+- **Pin the model id** in the fixture; "same input, same output" was never a guarantee.
+- **Resilience is a separate layer.** Fail twice then succeed and assert the attempt count; with fake
+  timers, assert the backoff is bounded; a truncated SSE stream must surface as an error, not a partial
+  success.
+- **Generate inputs, never expected outputs** — `fast-check` drives the invariant.
+- **The nightly probe is the only signal of provider drift**; it alerts, never blocks.
 
 ## Accessibility tests
 

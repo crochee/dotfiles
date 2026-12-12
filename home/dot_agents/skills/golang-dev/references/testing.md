@@ -12,6 +12,7 @@
 - [Integration tests behind build tags](#integration-tests-behind-build-tags)
 - [Contract testing](#contract-testing)
 - [External APIs you cannot run](#external-apis-you-cannot-run)
+- [LLM APIs: non-deterministic output](#llm-apis-non-deterministic-output)
 - [Test doubles: hand-written fakes first](#test-doubles-hand-written-fakes-first)
 - [Benchmarks and performance tests](#benchmarks-and-performance-tests)
 - [Testing the tests: mutation and per-package coverage](#testing-the-tests-mutation-and-per-package-coverage)
@@ -59,6 +60,7 @@ The tools are the standard library plus a small, deliberate set: `testing`, `tes
 | **Integration** | `//go:build integration` + `testcontainers-go`/Compose | Real DB, queue, cache, or container wiring | SQL, transactions, driver behaviour, serialization |
 | **Contract** | `pact-go` (V2/V4), or protobuf/OpenAPI diff | Every cross-team boundary | Provider never silently breaks a consumer |
 | **External API (no sandbox)** | `httptest.Server` stub + a build-tagged probe on cron | A third party you cannot run or verify | Well-formed requests, and drift is *detected*, not blocked |
+| **LLM output** | Recorded tape + invariant checks | A language model whose output is a sample | Shape and business rules hold; wording is not asserted |
 | **Service E2E** | Real binary over HTTP/gRPC, real deps | Any service with wiring worth proving | Routing, serialization, auth, side effects |
 | **UI E2E** | `playwright-go`, only if the artifact is a UI | WASM/server-rendered front end, ≤5 journeys | A user can finish the critical journey |
 | **Benchmark** | `testing.B` + `b.Loop` + `benchstat` | Any hot path with a baseline | Function-level regression, statistically judged |
@@ -251,6 +253,33 @@ splits into three layers; only the drift probe stays out of the merge gate.
 - **No PR request reaches the real host**: quotas, rate limits and provider flakes would make the gate
   non-deterministic. The probe sends the smallest read, respects the limit, and keeps the last-good
   response.
+
+## LLM APIs: non-deterministic output
+
+A model's answer is a sample, not a value: `temperature=0` does not make it stable across model
+versions. A literal comparison fails on rephrasing, and relaxing it to `strings.Contains` fails to catch type
+drift. Assert the **invariant**; provider failure is its own risk.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| Record/replay | Yes | The real client, JSON decoding and SSE consumption run offline and deterministically | `httptape` (tapes in VCS, redacted on write) |
+| Protocol stub | Yes | Request shape and error branches, without a recording | `mockllm` (OpenAI/Anthropic wire), or `httptest` |
+| Invariants | Yes | Shape and business rules hold, not wording | typed struct + `jsonschema` + explicit checks |
+| Resilience | Yes, or a dedicated suite | `429`/`5xx`/timeout/stream cut → retry, bounded backoff, degrade, fail closed | `httptape`/`mockllm` error responses, a failing `RoundTripper`, `synctest` |
+| Drift probe | No — scheduled | The provider still matches the schema | `//go:build probe`, one or two real calls |
+
+- **Record once, replay forever.** `httptape` records request/response pairs **including SSE**, redacts
+  secrets on write, and replays them as a mock server; commit the tape JSON, diff it in review, and
+  re-record on a model bump and on a schedule.
+- **Assert the invariant, not the wording.** Decode into the typed struct, validate required
+  fields/types/enums, reject system-prompt leakage, and check the business rule (non-negative amount,
+  conserved total, the action actually invoked).
+- **Pin the model id** in the tape: identical input does not promise identical output.
+- **Resilience is a separate layer.** Fail twice then succeed and assert the attempt count; with
+  `synctest`, assert the backoff is bounded; a truncated SSE stream must surface as an error, not a
+  partial success.
+- **The generator feeds inputs, not expected outputs** — the invariant is the oracle.
+- **Only the scheduled probe observes provider drift**; it alerts rather than blocks.
 
 ## Test doubles: hand-written fakes first
 

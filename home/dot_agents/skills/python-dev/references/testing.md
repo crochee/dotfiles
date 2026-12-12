@@ -9,7 +9,7 @@ other, and a test that cannot fail is decoration.
 
 - [Risk to layer](#risk-to-layer) · [Configuration](#configuration) · [Cases](#cases) · [Fixtures](#fixtures) · [Fakes over mocks](#fakes-over-mocks)
 - [Property tests](#property-tests) · [Integration with containers](#integration-with-containers) · [Database fixture](#database-fixture)
-- [Async tests](#async-tests) · [API and contract tests](#api-and-contract-tests) · [External APIs you cannot run](#external-apis-you-cannot-run) · [E2E](#e2e)
+- [Async tests](#async-tests) · [API and contract tests](#api-and-contract-tests) · [External APIs you cannot run](#external-apis-you-cannot-run) · [LLM APIs](#llm-apis-non-deterministic-output) · [E2E](#e2e)
 - [Mutation testing](#mutation-testing) · [Coverage](#coverage) · [Parallel and fast](#parallel-and-fast)
 - [CI tiers](#ci-tiers) · [Flakes](#flakes) · [What a good suite contains](#what-a-good-suite-contains)
 
@@ -27,6 +27,7 @@ allocation below is the defence: name the risk, then pick the cheapest layer tha
 | A queue message / event schema | Contract test against the consumer's parser | The producer and consumer drift independently |
 | Another team's HTTP API | Pact (consumer-driven) or a schema test | Mocking the client proves only that the mock works |
 | A third-party API with no sandbox | Stub at the HTTP boundary + a nightly probe | The PR must stay offline; only real calls see provider drift |
+| An LLM output whose wording or shape moved | Recorded replay + invariant checks | A fixed-value assertion is a false red and, once relaxed, a false green |
 | Login, checkout, payment | One E2E per money path (Playwright) | Everything else is cheaper below |
 | Test quality itself | Mutation testing on the core modules | Coverage cannot tell an assertion from a call |
 
@@ -439,6 +440,34 @@ drift probe is non-blocking.
   alert. `oasdiff breaking` on the spec is cheaper when one exists.
 - **The PR suite never calls the real endpoint**: quotas, rate limits and provider flakes would make
   it non-deterministic.
+
+## LLM APIs: non-deterministic output
+
+A model answer is a sample, not a value: `temperature=0` still drifts between model versions. Asserting a literal value misfires on rephrasing, and loosening it to `in body` stops noticing type
+drift. Assert the **invariant**; provider failure is its own risk.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| Record/replay | Yes | The real SDK, httpx and streaming path run offline and deterministically | `llm-mock` (`@pytest.mark.llm_replay`), or VCR.py via `pytest-recording` |
+| Protocol stub | Yes | Request shape, headers, error branches | `respx`/`responses` with the OpenAI/Anthropic wire format |
+| Invariants | Yes | Shape and business rules hold, not wording | pydantic model + explicit checks |
+| Resilience | Yes, or a dedicated suite | `429`/`5xx`/timeout/stream cut → retry, bounded backoff, degrade, fail closed | `respx` `side_effect`, a failing `httpx` transport, `agentverify` |
+| Drift probe | No — scheduled | The provider still matches the schema | `@pytest.mark.probe`, one or two real calls |
+
+- **Record once, replay forever.** `llm-mock` is a pytest plugin that intercepts the OpenAI/Anthropic
+  SDK at the `httpx`/`respx` layer without touching application code: record with `mode="record"`,
+  replay with `@pytest.mark.llm_replay(fixture=...)`. Commit the JSON fixtures and re-record on a model
+  bump and on a schedule. VCR.py (`pytest-recording`) is the generic alternative.
+- **Assert shape and business rules, never the prose.** Validate with the pydantic model, then check
+  rule (non-negative amount, conserved total, the action actually invoked); reject system-prompt
+  leakage and unknown fields where the contract is closed.
+- **Pin the model id** in the fixture; equal input does not imply equal output.
+- **Resilience is a separate layer.** `respx` can raise `httpx.TimeoutException` or return `429`/`5xx`
+  on a scripted sequence; assert the attempt count and a bounded backoff with a fake clock, and that a
+  truncated stream surfaces as an error. `agentverify` packages fault injection, live sampling and
+  judge calibration when the agent loop itself is under test.
+- **Hypothesis generates the inputs; the invariant is the oracle.**
+- **Only the probe sees drift in the provider**; it alerts and never blocks a merge.
 
 ## E2E
 
