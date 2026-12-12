@@ -1,200 +1,228 @@
-**Load this reference when:** writing or reviewing async Rust, choosing a runtime, sharing state between tasks, or diagnosing a task that blocks the executor.
+**Load this reference when:** writing or reviewing sync/async Rust concurrency, choosing a runtime, handling `Send`/`Pin`/cancellation safety/futurelock, structuring `JoinSet`/`TaskTracker`/actors/streams, diagnosing executor starvation or deadlocks, or using atomics.
 
 ## Contents
 
-- [Sync first: when async earns its cost](#sync-first-when-async-earns-its-cost)
+- [Sync first and concurrency model selection](#sync-first-and-concurrency-model-selection)
 - [Runtime and feature selection](#runtime-and-feature-selection)
 - [Send and Sync across .await](#send-and-sync-across-await)
-- [Structured concurrency with JoinSet](#structured-concurrency-with-joinset)
-- [Cancellation: a token, not a flag](#cancellation-a-token-not-a-flag)
-- [select! and cancellation safety](#select-and-cancellation-safety)
-- [Never block the executor](#never-block-the-executor)
+- [Structured concurrency: JoinSet vs TaskTracker](#structured-concurrency-joinset-vs-tasktracker)
+- [Cancellation model and CancellationToken](#cancellation-model-and-cancellationtoken)
+- [Cancel safety, cancel correctness and select!](#cancel-safety-cancel-correctness-and-select)
+- [Futurelock (single-task self-deadlock)](#futurelock-single-task-self-deadlock)
+- [Pin, Unpin and pin_project_lite](#pin-unpin-and-pin_project_lite)
+- [Streams and bounded concurrency](#streams-and-bounded-concurrency)
+- [Actors vs shared state vs DashMap traps](#actors-vs-shared-state-vs-dashmap-traps)
+- [Never block the executor and cooperative yielding](#never-block-the-executor-and-cooperative-yielding)
 - [Channels and back-pressure](#channels-and-back-pressure)
-- [Mutex in async code](#mutex-in-async-code)
-- [async fn in traits](#async-fn-in-traits)
+- [Mutex in async code and deadlock prevention](#mutex-in-async-code-and-deadlock-prevention)
+- [async fn in traits and async closures](#async-fn-in-traits-and-async-closures)
+- [Atomics and memory orderings](#atomics-and-memory-orderings)
 
-## Sync first: when async earns its cost
+## Sync first and concurrency model selection
 
-Async is a cost: a state machine instead of a stack frame, a runtime to own, and a `.await` at every suspension point. Pay it only when the workload is genuinely I/O-bound **and** the concurrency is real. `[ASYNC]`
+Async is a cost: a state machine instead of a stack frame, a runtime to own, cancellation hazards at every `.await`, and color propagation. Pay it only when the workload is genuinely I/O-bound **and** concurrent. `[ASYNC]`
 
-| Situation | Use |
-|---|---|
-| One request, one response, no waiting on anything else | Synchronous code |
-| Many connections, each waiting on a socket | Async |
-| CPU-heavy work | A thread pool — `std::thread::scope` for a scoped fan-out |
-| A blocking call inside an async task | `tokio::task::spawn_blocking` |
-
-Without concurrent I/O to overlap, synchronous code is simpler and usually faster. `[ASYNC]`
+| Workload | Use | Why |
+|---|---|---|
+| Sequential request/response, CLI, local file transform | Synchronous code | Simpler, zero runtime overhead, often faster |
+| High-concurrency network I/O (HTTP, gRPC, proxies, DB) | Async on Tokio | Scales to tens of thousands of waiting connections per thread |
+| Scoped OS-thread fan-out with borrowed stack data | `std::thread::scope` | Joins automatically; threads can borrow non-`'static` stack references |
+| Data-parallel CPU computation | `rayon` (in a dedicated `ThreadPool`, never global inside Tokio workers) | Work-stealing parallelism isolated from the async I/O runtime |
+| Blocking call inside an async task | `tokio::task::spawn_blocking` (bounded by a `Semaphore`) | Keeps Tokio worker threads responsive |
 
 ## Runtime and feature selection
 
-Tokio is the default for network services; the runtime choice is a dependency-level decision, made once. `[TOKIO]`
+Tokio is the default for network services; declare `tokio = { version = "1", default-features = false }` in `[workspace.dependencies]` and enable only the features each crate uses: `[TOKIO]`
 
 | Feature | Required for |
 |---|---|
-| `rt` | `tokio::spawn`, the runtime itself |
-| `rt-multi-thread` | `#[tokio::main(flavor = "multi_thread")]`, the multi-thread scheduler |
+| `rt` / `rt-multi-thread` | `tokio::spawn` / multi-thread work-stealing scheduler |
 | `macros` | `#[tokio::main]`, `#[tokio::test]`, `select!` |
-| `sync` | `tokio::sync::mpsc`, `tokio::sync::Mutex`, `tokio::sync::broadcast` |
-| `time` | `tokio::time::timeout`, `tokio::time::sleep` |
-| `net` | `tokio::net::TcpListener`, `tokio::net::TcpStream` |
-
-Enable only what the crate uses; one dependency entry lists them all:
-
-```toml
-[dependencies]
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net"] }
-```
-
-Declaring `tokio = "1"` with no features compiles until the first gated API, then fails to resolve that path.
+| `sync` | `mpsc`, `oneshot`, `broadcast`, `watch`, `Mutex`, `RwLock`, `Semaphore`, `Notify` |
+| `time` | `timeout`, `sleep`, `interval` |
+| `net` / `signal` | TCP/UDP/Unix sockets / `ctrl_c`, Unix `SIGTERM` |
+| `test-util` | `start_paused = true` deterministic time in tests (dev-dependency only) |
 
 ## Send and Sync across .await
 
-`tokio::spawn` requires the future to be `Send`: it may move between worker threads at every await point. A future is `Send` only if every value held across an await is `Send`. `[TOKIO]`
+`tokio::spawn` requires `Future: Send + 'static` because a task may migrate across worker threads at any `.await`. Every value live across an `.await` must be `Send`. `[TOKIO]`
 
-| Type | `Send` | `Sync` | Consequence |
-|---|---|---|---|
-| `Rc<T>` | no | no | Cannot cross a task boundary at all |
-| `Arc<T>` | yes if `T: Send + Sync` | yes if `T: Send + Sync` | The default for cross-task sharing |
-| `std::sync::MutexGuard<T>` | no | no | **Cannot be held across `.await`** — the future stops being `Send` |
-| `tokio::sync::MutexGuard<T>` | yes if `T: Send` | yes if `T: Send + Sync` | Safe to hold across `.await` |
+| Type | `Send` | Held across `.await`? |
+|---|---|---|
+| `Rc<T>`, `RefCell<T>` | No | Never (use `Arc<T>` or drop before `.await`) |
+| `std::sync::MutexGuard<T>` | No | **Never** — breaks `Send` and stalls the worker thread |
+| `parking_lot::MutexGuard<T>` | No (by default) | **Never** across `.await` |
+| `tokio::sync::MutexGuard<T>` | Yes (if `T: Send`) | Allowed, but see [Futurelock](#futurelock-single-task-self-deadlock) |
 
-## Structured concurrency with JoinSet
+**Lock down public futures with compile-time `Send` assertions (`M-TYPES-SEND`):** `[MSRG]`
 
-`JoinSet` is a task set with structured scope: it owns its tasks, so dropping it aborts every task it still holds. `tokio::spawn` hands a task to the runtime and gives up the handle — a detached task that keeps running after the function that started it has returned. `[TOKIO]`
+```rust
+const fn assert_send<T: Send>() {}
+const _: () = assert_send::<MyPublicFuture>();
+
+fn assert_future_send<T: std::future::Future + Send>(_: &T) {}
+```
+
+## Structured concurrency: JoinSet vs TaskTracker
+
+Dropping a `tokio::task::JoinHandle` does **not** cancel the task — it detaches it. Always own spawned tasks in a structured container chosen by its drop semantics: `[TOKIO]` `[OXIDE]`
+
+| | `tokio::task::JoinSet` | `tokio_util::task::TaskTracker` |
+|---|---|---|
+| Collects return values | Yes (`join_next()`) | No (tasks removed immediately on exit — lower memory) |
+| **Drop semantics** | **Immediately aborts all remaining tasks** | **Does NOT abort tasks on drop** |
+| Wait for completion | Loop `join_next().await` until `None` | `tracker.close(); tracker.wait().await;` |
+| Force-cancel all | `set.shutdown().await` (aborts **and** awaits exit; `abort_all()` only requests) | Pair with `CancellationToken` |
+| Best for | Bounded scatter/gather fan-out owned by a request | Graceful shutdown draining of long-lived background workers |
 
 ```rust
 use tokio::task::JoinSet;
 
-async fn fetch_one(url: &str) -> Result<String, String> { Ok(url.to_string()) }
-
-/// Fetch every URL concurrently, stopping every task at the first failure.
+/// Fetch concurrently; abort and wait for every sibling on first failure.
 pub async fn fetch_all(urls: Vec<String>) -> Result<Vec<String>, String> {
     let mut set = JoinSet::new();
     for url in urls {
-        set.spawn(async move { fetch_one(&url).await });
+        set.spawn(async move { Ok::<_, String>(url) });
     }
-    let mut bodies = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        match joined {
-            Ok(Ok(body)) => bodies.push(body),
-            Ok(Err(err)) => { set.shutdown().await; return Err(err); }
+    let mut out = Vec::new();
+    while let Some(res) = set.join_next().await {
+        match res {
+            Ok(Ok(v)) => out.push(v),
+            Ok(Err(e)) => { set.shutdown().await; return Err(e); }
             Err(join_err) => { set.shutdown().await; return Err(join_err.to_string()); }
         }
     }
-    Ok(bodies)
+    Ok(out)
 }
 ```
 
-`set.abort_all()` only *requests* the aborts; it does not wait for them. `set.shutdown().await` aborts and then waits, so on return every task has really stopped. `[TOKIO]`
+## Cancellation model and CancellationToken
 
-## Cancellation: a token, not a flag
+In Rust, **cancelling a future means dropping it at an `.await` point** — synchronous `Drop` runs, and there is no `async Drop`. Cancellation therefore looks like an externally injected unwind at every `.await`. `[OXIDE]`
 
-Rust has no `context.Context`, so a shutdown signal has to be passed explicitly. The idiomatic carrier is `tokio_util::sync::CancellationToken`: a cloneable handle whose `cancel()` method wakes every task watching it, and whose `cancelled()` future resolves when it fires. A `bool` flag cannot do this — a task blocked on a socket cannot poll a flag to discover it was set. [tokio-util](https://docs.rs/tokio-util/latest/tokio_util/)
+Use `tokio_util::sync::CancellationToken` as the explicit, level-triggered shutdown carrier (never a `bool`/`AtomicBool`, which cannot wake a task parked on I/O): [tokio-util](https://docs.rs/tokio-util/latest/tokio_util/)
+
+- `token.child_token()`: parent cancellation cascades down to children; cancelling a child leaves the parent running (subsystem trees).
+- `token.drop_guard()`: RAII guard that cancels the token on drop unless `.disarm()`ed.
+- `token.cancelled()` / `token.cancelled_owned()`: cancel-safe future ideal for `select!`.
+- **Canonical graceful shutdown:** (1) Detect `ctrl_c()` and Unix `SIGTERM` → (2) `token.cancel()` → (3) `tracker.close()` + `tokio::time::timeout(DRAIN_LIMIT, tracker.wait()).await` (always bound the drain!).
+
+## Cancel safety, cancel correctness and select!
+
+`tokio::select!` polls multiple branches and **drops every losing branch**; `tokio::time::timeout` also cancels by dropping the inner future on expiry. `[TOKIO]` `[OXIDE]`
+
+- **Deadlines read the monotonic clock; timestamps write the wall clock.** Every timeout, sleep, retry budget and latency measurement uses `Instant`; `SystemTime` can step backwards under NTP or a VM clock jump and turn a bounded wait into an unbounded one. Emit `SystemTime` only as a log/span field, paired with a monotonic duration.
+
+- **Cancel safety (local):** Dropping an incomplete future loses no data and leaves no half-done side effects.
+- **Cancel correctness (global, Oxide RFD 400):** A bug occurs only when (a) a future is cancel-unsafe, (b) it is actually cancelled, and (c) that breaks a system invariant. `[OXIDE]`
+
+| Cancel-safe (safe in `select!`) | NOT cancel-safe (data-loss / corruption risk) |
+|---|---|
+| `mpsc::Receiver::recv`, `broadcast::Receiver::recv`, `watch::Receiver::changed` | `AsyncReadExt::read_exact`, `read_to_end`, `read_to_string` |
+| `AsyncReadExt::read`, `AsyncReadExt::read_buf` (progress in caller buffer) | `AsyncWriteExt::write_all` (progress inside dropped future) |
+| `AsyncWriteExt::write`, `write_buf`, `write_all_buf` | `mpsc::Sender::send` (use `reserve().await` permit + sync `permit.send(v)`) |
+| `TcpListener::accept`, `CancellationToken::cancelled`, `Signal::recv` | Multi-step async state machines / uncommitted DB transactions |
+
+Note: `Mutex::lock`, `Semaphore::acquire`, and `Notify::notified` lose no data when dropped, but lose their **FIFO fairness queue position**.
+
+**How to make a `select!` loop cancel-correct:**
+1. Prefer cancel-safe APIs (`read_buf`/`write_all_buf`, `Sender::reserve()` → non-cancellable `permit.send()`).
+2. Move cancel-unsafe multi-step work into a **spawned task** and `select!` on its `JoinHandle` or a cancel-safe channel — the spawned work runs to completion even if the caller stops waiting.
+3. Only if neither fits, pin the future outside the loop (`tokio::pin!(fut);`) and poll `&mut fut` — while guarding against **futurelock** below.
+4. Remember `select!` chooses a **random** ready branch unless prefixed with `biased;` (which checks top-to-bottom and requires you to manage fairness).
+
+## Futurelock (single-task self-deadlock)
+
+**Futurelock (Oxide RFD 609, 2025)** occurs when a single async task owns two futures (e.g., via `select!` on a pinned `&mut fut_a`, or `FuturesUnordered`): Future A acquired a shared resource (a `tokio::sync::Mutex` guard, `Semaphore` permit, or channel slot) and is now **parked (not being polled)** because another branch won and is currently `.await`ing that same resource inside the branch body. Because the owning task is stuck waiting on Future B, Future A will **never be polled again to release the resource**. `[OXIDE]`
+
+**Mitigations:**
+- **Never `.await` a resource lock/send inside a `select!` branch handler** while sibling `&mut` futures remain alive and unpolled.
+- **Spawn independent work as separate tasks** (`JoinSet` / `tokio::spawn`) rather than multiplexing stateful resource-holding futures inside one task's `select!` or `FuturesUnordered`.
+- **Avoid holding `tokio::sync::Mutex` guards across `.await` inside `select!`.**
+- Never "fix" futurelock by enlarging channel buffers — that only delays the trigger.
+
+## Pin, Unpin and pin_project_lite
+
+Self-referential compiler-generated `async fn` futures are `!Unpin`: once polled, their address must not move in memory (`Pin<&mut F>` enforces this). `[REF]`
+
+- **Stack pinning:** `tokio::pin!(fut);` or `std::pin::pin!(fut)` (stable stdlib) pins a `!Unpin` future to the current stack frame so you can pass `&mut fut` into `select!` across loop iterations.
+- **Heap pinning:** `Box::pin(fut)` yields `Pin<Box<F>>` (which *is* `Unpin` because moving the `Box` pointer does not move the heap allocation) — useful for recursive async fns, `dyn Future`, or shrinking hot future frames (`M-ASYNC-STACK-SIZE`).
+- **Manual `Future`/`Stream` structs:** Never write hand-rolled `unsafe` pin projections; use [`pin-project-lite`](https://docs.rs/pin-project-lite/latest/pin_project_lite/) (zero proc-macro overhead!) to project `Pin<&mut Self>` safely onto pinned fields.
+
+## Streams and bounded concurrency
+
+Use `futures::StreamExt` / `tokio_stream` for async sequences. **Never fan out unboundedly** (`futures::future::join_all(huge_vec.into_iter().map(fetch))` opens 10,000 sockets/queries at once and OOMs). Bound concurrency explicitly:
 
 ```rust
-use std::future::Future;
-use tokio_util::sync::CancellationToken;
+use futures::{stream, StreamExt};
 
-/// Run `worker` until `token` is cancelled.
-pub async fn supervise(token: CancellationToken, worker: impl Future<Output = ()> + Send) {
-    tokio::select! {
-        _ = worker => {}
-        _ = token.cancelled() => {}
-    }
-}
+/// Process up to 16 items concurrently with automatic back-pressure.
+let results: Vec<_> = stream::iter(urls)
+    .map(|url| async move { fetch_one(url).await })
+    .buffer_unordered(16) // use `.buffered(16)` if output order must match input order
+    .collect()
+    .await;
 ```
 
-The token is the *only* way a long-lived task learns to stop, so it must reach every task that has to stop — pass it down explicitly rather than reaching for a global. `token.child_token()` creates a token that is cancelled when the parent is, which gives a subtree its own lifetime without losing the parent's. Cancelling a token does not abort the tasks holding it: it only makes `cancelled()` resolve, so each task must select on it and return.
+## Actors vs shared state vs DashMap traps
 
-A server also needs to stop when the process is asked to: `tokio::signal::ctrl_c()` waits for `SIGINT` and `tokio::signal::unix::signal(SignalKind::terminate())` for `SIGTERM`. A container's default stop signal is `SIGTERM`, so a service that only handles `SIGINT` needs the image to declare `STOPSIGNAL SIGINT`. [tokio-signal](https://docs.rs/tokio/latest/tokio/signal/)
+| Pattern | Use when | Watch out for |
+|---|---|---|
+| **Tokio Actor** (Alice Ryhl pattern: cheap `Clone` Handle → bounded `mpsc` + `oneshot` reply → single owning task) | State owns I/O resources (TCP socket, file, stateful protocol) or requires serialized async transitions without `tokio::sync::Mutex` | Bound the mailbox (`mpsc::channel(64)`); actor exits cleanly when all handles drop (`rx.recv()` returns `None`) |
+| **`Arc<std::sync::Mutex<T>>` / `parking_lot::Mutex<T>`** | Fast in-memory state with short, non-awaiting critical sections | Lock must never cross `.await`; maintain consistent lock ordering across multiple locks |
+| **`arc_swap::ArcSwap<T>`** | Read-heavy snapshots (config, auth keys, routing tables) | Writers clone-modify-swap; readers are lock-free |
+| **`DashMap<K, V>`** | High-contention concurrent key-value map with sync ops | **Deadlock trap:** `DashMap` holds shard read/write locks inside `Ref`/`RefMut` guards! Never hold a `DashMap` guard across `.await`, and never access a second key on the same map while holding a guard (same-shard hash collision = instant self-deadlock!). |
 
-## select! and cancellation safety
+## Never block the executor and cooperative yielding
 
-`tokio::select!` polls several branches and drops the ones that did not complete. A branch is therefore *cancelled* at an arbitrary point, and the operation inside it must be safe to abandon mid-way. `[TOKIO]`
-
-```rust
-use tokio::sync::mpsc;
-
-/// Consume the next message, but give up after `timeout_ms`.
-pub async fn recv_with_timeout(rx: &mut mpsc::Receiver<String>, timeout_ms: u64) -> Result<String, String> {
-    tokio::select! {
-        // `recv` is cancellation-safe: dropping the future loses no message.
-        msg = rx.recv() => msg.ok_or_else(|| "channel closed".to_string()),
-        _ = tokio::time::sleep(std::time::Duration::from_millis(timeout_ms)) => Err("timed out".to_string()),
-    }
-}
-```
-
-Without a `biased;` prefix the macro picks a **random** ready branch; with `biased;` it polls in source order, and fairness becomes the author's responsibility. Cancellation-safe operations can be restarted without losing data; a partially consumed read or a committed transaction must be wrapped so it can be resumed, or driven to completion outside the `select!`.
-
-## Never block the executor
-
-A worker thread runs one task at a time. A blocking call inside an async task stalls every other task on that worker — the runtime cannot preempt it. `[TOKIO]`
+Tokio worker threads run tasks cooperatively; a blocking call or tight CPU loop stalls every other task scheduled on that worker. `[TOKIO]`
 
 | Situation | Fix |
 |---|---|
-| The library offers an async API | Use it |
-| The call is genuinely blocking (file I/O, CPU-heavy work, a sync DB driver) | `tokio::task::spawn_blocking` |
-| You are inside a multi-thread runtime and must call a blocking function inline | `tokio::task::block_in_place` (multi-thread runtime only) |
-
-```rust
-/// Read a file without blocking a worker thread.
-pub async fn read_file(path: std::path::PathBuf) -> std::io::Result<Vec<u8>> {
-    tokio::task::spawn_blocking(move || std::fs::read(path)).await?
-}
-```
-
-`spawn_blocking` runs on a thread pool that grows up to a cap (`max_blocking_threads`, 512 by default) and queues the work past it. A `spawn_blocking` task that has already started **cannot be cancelled**. `[TOKIO]`
+| Library offers async API | Use it |
+| Sync file I/O, sync DB driver, crypto/compression, FFI | `tokio::task::spawn_blocking(move || ...)` — **gate heavy bursts with a `Semaphore`** so callers cannot spawn 512 concurrent Argon2 threads (note: started `spawn_blocking` tasks cannot be cancelled) |
+| Heavy data-parallel compute inside an async service | Offload to a dedicated `rayon::ThreadPool` and await a `tokio::sync::oneshot` reply |
+| Multi-thread runtime needing inline sync call | `tokio::task::block_in_place` (multi-thread flavor only; panics on `current_thread`) |
+| Long-running CPU loop inside an `async fn` (`M-YIELD-POINTS`) | Call `tokio::task::yield_now().await` or check `tokio::task::coop::has_budget_remaining()` every ~10–100µs of CPU work `[MSRG]` |
 
 ## Channels and back-pressure
 
-| | `std::sync::mpsc::channel()` | `std::sync::mpsc::sync_channel(n)` | `tokio::sync::mpsc::channel(n)` |
+| Channel | Sync / Async | Bounded? | Behavior when full / use case |
 |---|---|---|---|
-| Producers | many — `Sender` is `Clone` | many — `SyncSender` is `Clone` | many — `Sender` is `Clone` |
-| Buffer | unbounded | `n` | `n` |
-| `send` | returns immediately | **blocks the thread** when full | `.await`s when full (back-pressure) |
-| `recv` | **blocks the thread** | **blocks the thread** | `.await`s |
+| `std::sync::mpsc::sync_channel(n)` | Sync | Yes (`n=0` rendezvous) | Blocks OS thread on `send` (`SyncSender` is `Clone`) |
+| `crossbeam_channel::bounded(n)` | Sync | Yes | Multi-producer, multi-consumer, `select!` for sync threads |
+| `tokio::sync::mpsc::channel(n)` | Async | Yes | `.await`s on `send` (back-pressure); prefer over `unbounded_channel` (OOM risk) |
+| `tokio::sync::oneshot` | Async | 1 item | Request/reply pair for actors and `rayon` offload |
+| `tokio::sync::broadcast(n)` | Async | Yes | Fan-out every event to all receivers (lagged receivers get `RecvError::Lagged`) |
+| `tokio::sync::watch` | Async | Latest only | Config reload, live state snapshots, status propagation |
 
-`sync_channel` differs from `channel()` by being bounded and blocking on `send` — not by being single-producer; `SyncSender` has been `Clone` since 1.0.0. With `n = 0` it is a rendezvous channel. Every `std::sync::mpsc` operation that waits parks the OS thread, so none of it belongs in async code. `[REF]`
+`Receiver::recv` returns `None` only after **every** `Sender` clone is dropped — a leaked sender stored inside an active struct hangs shutdown forever.
 
-`Receiver::recv` returns `Err` only after **every** `Sender` clone has been dropped, so a leaked sender hangs the consumer forever. Drop the sender explicitly when production ends. For many consumers use `tokio::sync::broadcast` (each receiver gets every message) or `tokio::sync::watch` (the latest value only). An unbounded channel removes back-pressure but moves the problem to memory growth.
+## Mutex in async code and deadlock prevention
 
-## Mutex in async code
-
-`std::sync::Mutex` locks with a blocking OS call; `tokio::sync::Mutex` locks with an async wait. `[TOKIO]`
-
-| | `std::sync::Mutex` | `tokio::sync::Mutex` |
+| | `std::sync::Mutex` / `parking_lot::Mutex` | `tokio::sync::Mutex` |
 |---|---|---|
-| Lock operation | Blocks the OS thread | `.lock().await` suspends the task |
-| Fairness | Not guaranteed | Fair, in call order |
-| Poisoning | Possible | Never poisoned |
-| Use when | The critical section never awaits | The guard must survive an `.await`, or fairness matters |
+| Lock mechanism | Blocks OS thread (nanoseconds if uncontended) | `.lock().await` suspends task (allocates/queues waiters) |
+| Hold across `.await`? | **Never** | Yes (when guarding an async I/O resource, though an actor is often cleaner) |
+| Default choice in async | **Yes** for plain data mutations inside a sync block `{ let mut g = m.lock()?; ... }` | Only when the guard genuinely must span `.await` |
 
-When the critical section only touches plain data, `std::sync::Mutex` is often the better choice in async code — the tokio Mutex costs an allocation per acquisition. Holding a `std::sync::MutexGuard` across an `.await` is a compile error only when the future must be `Send` (as under `tokio::spawn`); when the future stays on one thread the compiler does not stop it, and the lock still stalls the worker. Use `tokio::sync::Mutex` when the guard must cross an await point.
+**Deadlock prevention rules:** (1) Acquire multiple locks in a globally documented total order; (2) never invoke arbitrary callbacks/closures while holding a lock; (3) drop every sync lock guard before any `.await` or channel send.
 
-## async fn in traits
+## async fn in traits and async closures
 
-Two separate facts, often confused. `[REF]`
+- **Public trait with async method:** Bare `async fn` in a public trait emits `async_fn_in_trait` because it hides whether the returned future is `Send`. Desugar public traits to `fn fetch(&self) -> impl Future<Output = Result<T, E>> + Send;` (or use [`trait-variant`](https://docs.rs/trait-variant/latest/trait_variant/) when both `Send` and local variants are needed). `[REF]`
+- **Dynamic dispatch:** A trait with `async fn` or `-> impl Future` is **never** `dyn`-compatible. Use `async-trait` (boxes every call) or return `Pin<Box<dyn Future<...> + Send + '_>>` only when runtime polymorphism is strictly required.
+- **`async` closures (Rust 1.85+):** Prefer `async || { ... }` (`AsyncFn` / `AsyncFnMut` / `AsyncFnOnce`) over `|| async move { ... }` when closures need to borrow captured environment across `.await` points cleanly. `[EDITION]`
 
-- A trait with an `async fn` method is **never** dyn-compatible, which has nothing to do with `Send`.
-- A bare `async fn` in a public trait exposes no `Send` bound: `async_fn_in_trait` warns about it, and auto-trait leakage lets an implementor return a `Send` future that generic callers cannot rely on.
+## Atomics and memory orderings
 
-```rust
-use std::future::Future;
-/// A source of values.
-pub trait Source {
-    fn next_value(&self) -> impl Future<Output = Option<String>> + Send;
-}
+Prefer locks or channels over raw atomics unless profiling proves lock contention. When using `std::sync::atomic`: `[REF]`
 
-pub struct ListSource { values: Vec<String> }
+| Ordering | Guarantee | Typical use |
+|---|---|---|
+| `Relaxed` | Atomicity + single-variable modification order only; **no** cross-variable happens-before | Independent metrics/telemetry counters, stats |
+| `Release` (store) / `Acquire` (load) | All writes *before* the `Release` store become visible to any thread observing that value via an `Acquire` load | Publishing initialized data, lock release/acquire, ready flags, `Arc` drop synchronization |
+| `AcqRel` | Both `Acquire` and `Release` on read-modify-write (`fetch_add`, `compare_exchange`) | Lock-free state transitions, reference counts |
+| `SeqCst` | Total global order across all `SeqCst` operations | Default when unsure or when multiple atomics must agree on a single global order (e.g., Dekker-style protocols) |
 
-impl Source for ListSource {
-    fn next_value(&self) -> impl Future<Output = Option<String>> + Send {
-        let values = &self.values;
-        async move { values.first().cloned() }
-    }
-}
-```
-
-For a public trait, declare `-> impl Future<Output = ..> + Send` so the caller can require a `Send` future. Use `trait_variant::make` when the crate needs both a local and a `Send` variant. Use `async-trait` only when a `dyn Trait` is genuinely required — it boxes every future.
+Always verify custom atomic algorithms with [`loom`](https://docs.rs/loom/latest/loom/) (exhaustive interleaving exploration) — human reasoning misses weak memory-model reorderings on ARM64!

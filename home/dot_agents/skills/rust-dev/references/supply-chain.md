@@ -1,150 +1,151 @@
-**Load this reference when:** adding or removing a dependency, auditing the dependency graph, checking a release for breaking changes, publishing a crate to a registry, or preparing the pre-release checklist.
+**Load this reference when:** adding or removing dependencies, configuring supply-chain cooldowns (`global-min-publish-age`), auditing with `cargo-audit`/`cargo-deny`/`cargo-vet`, pruning unused deps/features, proving semver compatibility, or publishing crates.
 
 ## Contents
 
 - [Dependency hygiene with cargo built-ins](#dependency-hygiene-with-cargo-built-ins)
+- [Dependency cooldowns (Rust 1.100+)](#dependency-cooldowns-rust-1100)
 - [Auditing the dependency graph](#auditing-the-dependency-graph)
 - [Licensing and attribution](#licensing-and-attribution)
-- [Finding unused dependencies](#finding-unused-dependencies)
+- [Finding unused dependencies and features](#finding-unused-dependencies-and-features)
 - [Proving a release is not breaking](#proving-a-release-is-not-breaking)
-- [Publishing to a registry](#publishing-to-a-registry)
+- [Publishing to a registry and workspace releases](#publishing-to-a-registry-and-workspace-releases)
+- [Provenance, SBOM and signing](#provenance-sbom-and-signing)
 - [Pre-release checklist](#pre-release-checklist)
 
 ## Dependency hygiene with cargo built-ins
 
-Never hand-edit the dependency tables: `cargo add` writes the entry, the feature flags and the lockfile together, and a hand-written entry is how version drift starts. `cargo add serde --features derive` adds a dependency, `cargo remove serde_json` removes one. Add with `--no-default-features` when the defaults pull in what you do not want. [cargo-add](https://doc.rust-lang.org/cargo/commands/cargo-add.html)
+Never hand-edit dependency tables: `cargo add` writes the manifest entry, feature flags, and lockfile together. In a workspace, centralize versions in `[workspace.dependencies]` with `default-features = false` and opt into features per member (`M-CARGO-WORKSPACE`). `[CARGO]` `[MSRG]`
 
 ```bash
-cargo add serde --features derive
-cargo add --no-default-features flate2 --features zlib-rs
+cargo add serde --no-default-features --features derive
 cargo remove serde_json
+cargo update serde --precise 1.0.219   # pin one crate without disturbing the graph
 ```
 
-Pin one crate without disturbing the rest of the graph: the package spec is **positional**, so `cargo update serde --precise <version>` pins `serde` alone. [cargo-update](https://doc.rust-lang.org/cargo/commands/cargo-update.html)
+Inspect transitive graphs and duplicate versions before approving any new dependency:
 
 ```bash
-cargo update serde --precise <version>   # the exact version to pin to
+cargo tree -d                      # list duplicate crate versions (implies --invert)
+cargo tree -i serde                # reverse edges pulling a crate in
+cargo tree -e features -i serde    # which crate enabled each feature
 ```
 
-`cargo tree -d` lists every crate that appears at more than one version — it implies `--invert`, so it shows the reverse edges that pull each duplicate in. `cargo tree -i serde` shows what pulls a crate in, and `cargo tree -e features` shows which features are enabled and by whom: that is how you find out why a dependency you never asked for is in the graph. [cargo-tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html)
+## Dependency cooldowns (Rust 1.100+)
+
+Malicious crate releases are frequently caught within hours or days of publication. Rust 1.100 stabilized minimum publish-age resolution (dependency cooldowns) directly in `.cargo/config.toml`: `[CARGO]`
+
+```toml
+# .cargo/config.toml
+[registry]
+global-min-publish-age = "3 days"
+```
+
+When an urgent security fix needs a fresher release, override a single update explicitly:
 
 ```bash
-cargo tree -d
-cargo tree -i serde
-cargo tree -e features -i serde
+CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update <crate> --precise <version>
 ```
+
+Keep in mind that `cargo install` ignores `global-min-publish-age` — pin installed tooling versions explicitly (`cargo install foo@1.2.3 --locked`).
 
 ## Auditing the dependency graph
 
-`cargo audit` checks `Cargo.lock` against the RustSec advisory database. Its **configuration** comes from `.cargo/audit.toml` in the current directory or from `$CARGO_HOME/audit.toml`; it does not search parent directories the way `cargo deny` does, and it never reads `Cargo.toml` for configuration. The allow-list is an `[advisories]` table with an `ignore` array of advisory IDs. [cargo-audit](https://github.com/rustsec/rustsec)
+- **`cargo audit`** checks `Cargo.lock` against the RustSec advisory database. Configuration lives in `.cargo/audit.toml` (current dir) or `$CARGO_HOME/audit.toml` — it does not walk parent directories and never reads `Cargo.toml`. Every ignored advisory must document *why* the vulnerable path is unreachable and when to re-evaluate: `[SEC]`
 
 ```toml
 # .cargo/audit.toml
 [advisories]
 ignore = [
-    # Unreachable in our deployment: the vulnerable code path is behind a
-    # feature flag we never enable. Re-evaluate before each release.
+    # Unreachable: vulnerable code path is behind a feature we never enable.
     "RUSTSEC-2024-0001",
 ]
 ```
 
-Every ignored advisory needs a comment saying why it is safe. An unexplained entry is an unreviewed vulnerability. A missing lockfile makes `cargo audit` generate one first, so it reads `Cargo.toml` in that case, and `cargo audit fix` rewrites `Cargo.toml` as well.
-
-`cargo deny` covers what `cargo audit` does not — banned crates, duplicate versions and licence policy. It looks for its configuration, walking up from the manifest directory, in `deny.toml`, `.deny.toml`, `.cargo/deny.toml` and `.config/deny.toml`; the first existing file wins. `cargo deny check` runs every check by default. [cargo-deny-cfg](https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html)
+- **`cargo deny`** enforces advisories, banned crates, duplicate versions, sources, and license allow-lists (`deny.toml`, `.cargo/deny.toml`, or `.config/deny.toml`, walking up parent directories): `[DENY]`
 
 ```toml
 # deny.toml
 [advisories]
-unmaintained = "workspace"
+unmaintained = "workspace"   # scope (`all`, `workspace`, `transitive`, `none`), NOT a severity
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
 deny = [{ crate = "openssl", reason = "use rustls instead" }]
+
 [licenses]
 allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "ISC", "Unicode-3.0"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
 ```
 
-`unmaintained` is a **scope**, not a severity: it takes `all` (the default), `workspace`, `transitive` or `none`. A severity value such as `warn` is not a valid setting for that key — Cargo-deny rejects it as an unknown value.
-
-For a stronger guarantee, `cargo vet` matches the third-party dependencies against audits that real people have reviewed and signed, so a compromised release is caught even before it reaches the advisory database. `cargo vet init` records the audits for the current dependency set, and `cargo vet` checks the graph against them. [cargo-vet](https://github.com/mozilla/cargo-vet)
+- **`cargo vet`** adds human-signed audit verification for third-party crates, catching supply-chain compromises before a RustSec advisory exists. [cargo-vet](https://github.com/mozilla/cargo-vet)
 
 ## Licensing and attribution
 
-`cargo deny check licenses` enforces the allow-list, but it does not tell you what to put in the notice file. `cargo-about` generates that: `cargo about init` writes an `about.toml`, and `cargo about generate` renders the licence text of every dependency into a file you ship with the binary. A dependency added under a permissive licence still needs its attribution in the artefact. [cargo-about](https://github.com/EmbarkStudios/cargo-about)
+`cargo deny check licenses` validates the allow-list; [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) renders the full third-party attribution notice file shipped alongside binaries:
 
 ```bash
 cargo install --locked cargo-about
 cargo about init
-cargo about generate about.hbs > licenses.html
+cargo about generate about.hbs > THIRD_PARTY_LICENSES.html
 ```
 
-## Finding unused dependencies
+## Finding unused dependencies and features
 
-A dependency nobody imports is a dependency that still gets compiled, audited and shipped. Two tools find them, and they answer different questions: `cargo machete` works from the manifest and is fast but approximate, while `cargo udeps` compiles the crate and inspects the real linkage, so it is exact but needs a nightly toolchain and takes minutes. [cargo-machete](https://github.com/bnjbvr/cargo-machete) · [cargo-udeps](https://github.com/est31/cargo-udeps)
+Unused crates and features still compile, bloat binaries, and expand the audit surface:
 
-```bash
-cargo install cargo-machete && cargo machete
-cargo install cargo-udeps --locked && cargo +nightly udeps
-```
-
-`cargo machete` exits non-zero when it finds an unused dependency, so it drops into CI as-is. Both tools take an ignore list for the dependencies that are used in a way neither can see — a build script, a `#[cfg]`-gated module, or a macro that expands to a use.
+| Tool | Mechanism | Trade-off |
+|---|---|---|
+| `[lints.cargo] unused_dependencies = "warn"` *(Rust 1.100+)* | Built-in Cargo lint | Zero extra install; run with `--workspace --all-targets` so shared bin deps are seen `[CARGO]` |
+| [`cargo-shear`](https://github.com/Boshen/cargo-shear) | Fast AST-based import scanner (with `--fix`) | Fast on stable; minor edge cases on macro-generated imports |
+| [`cargo-machete`](https://github.com/bnjbvr/cargo-machete) | Fast heuristic manifest/source check | Fast CI drop-in; approximate |
+| [`cargo-udeps`](https://github.com/est31/cargo-udeps) | Real rustc linkage analysis | Exact, but requires nightly and full compile |
+| [`cargo-features-manager`](https://crates.io/crates/cargo-features-manager) | Prunes unused dependency features | Shrinks transitive graph; verify behavior/perf features manually |
 
 ## Proving a release is not breaking
 
-A library's semver promise is about its public API, and the compiler does not check it. `cargo semver-checks` builds the rustdoc JSON of the released version and of the current one, compares the public API, and reports the differences that violate semver. It exits `0` when there are no violations, `100` when it finds deny-level violations, and `101` when the check could not complete — so a `101` is a broken gate, not a pass. [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)
+- **`cargo semver-checks`** compares rustdoc JSON of the published baseline against the working crate to catch breaking public API changes (`0` = clean, `100` = semver violation, `101` = tool/build error — never treat `101` as a pass). [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)
+- **`cargo public-api diff latest`** renders the entire public API surface as a diffable text snapshot (requires recent nightly) so reviewers verify API deltas directly. [cargo-public-api](https://github.com/cargo-public-api/cargo-public-api)
 
-```bash
-cargo install cargo-semver-checks --locked
-cargo semver-checks
-```
+## Publishing to a registry and workspace releases
 
-`cargo public-api` answers the complementary question: not "is this breaking" but "what exactly is the public surface now". It renders the API to a text file that can be committed and diffed, so a review sees the surface change rather than inferring it from the diff. It needs a recent nightly for the rustdoc JSON. [cargo-public-api](https://github.com/cargo-public-api/cargo-public-api)
-
-```bash
-cargo public-api diff latest
-```
-
-The tools only see what is public. A type that is `pub` in a private module, or a field that is public but undocumented, is part of the surface whether or not a tool noticed.
-
-## Publishing to a registry
-
-`cargo package` builds the crate exactly as it will be uploaded and verifies it compiles from the packaged tarball; `cargo publish --dry-run` runs the same checks without uploading. Run both before every release — the packaged crate is what consumers get, and it can differ from the working tree. [cargo-publish](https://doc.rust-lang.org/cargo/commands/cargo-publish.html)
+Always verify the packaged tarball — it can differ from the working tree if `build.rs` inputs, schemas, or templates are excluded: `[CARGO]`
 
 ```bash
 cargo package --allow-dirty
 cargo publish --dry-run --allow-dirty
 ```
 
-A crate that is not published from a clean tree needs `--allow-dirty`; the alternative is a commit. `cargo publish` needs a token — `cargo login` stores one in `$CARGO_HOME/credentials.toml`, and the `CARGO_REGISTRY_TOKEN` environment variable overrides it for CI. A registry source **replacement** in `~/.cargo/config.toml` — a mirror, which is common behind a corporate proxy — makes `cargo publish` fail with "crates-io is replaced with non-remote-registry source"; pass `--registry crates-io` to publish to the real registry anyway.
+- Set complete `[package]` metadata (`description`, `license`, `repository`, `readme`, `keywords`, `categories`, `rust-version`).
+- Pin companion proc-macro crates to exact versions (`mycrate-proc = "=1.2.3"`) and publish them together (`M-MACRO-VERSION-PIN`). `[MSRG]`
+- Use `CARGO_REGISTRY_TOKEN` in CI (avoid committing credentials); behind corporate registry mirrors, pass `--registry crates-io` to bypass source replacement.
+- For multi-crate workspaces with interdependent published libraries, automate topological version bumping, changelogs, and ordered publishing with [`release-plz`](https://release-plz.dev/) or [`cargo-release`](https://github.com/crate-ci/cargo-release).
 
-The manifest is the package metadata. `description`, `license` and `repository` are what crates.io shows on the crate page, and a missing `license` is a legal problem, not a cosmetic one.
+## Provenance, SBOM and signing
 
-```toml
-[package]
-name = "myapp-core"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.85"
-description = "Core domain types for myapp."
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/example/myapp"
-readme = "README.md"
-keywords = ["domain", "types"]
-categories = ["data-structures"]
-```
+An audit of a running service starts from the artifact, not the repository: the lockfile is not in the container, and `Cargo.lock` proves nothing about the binary that is actually deployed. Produce evidence with the build.
 
-`include` and `exclude` control what goes into the uploaded tarball. The default already excludes `target/` and the VCS directory; anything the build needs at compile time — a `build.rs` input, a schema file, a template — must be inside the package, and `cargo package` is what proves it.
+- **`cargo auditable build`** embeds the dependency list in the executable, so `trivy`, `grype`, and `cargo audit bin` can report CVEs against a shipped binary with zero extra bookkeeping. On nightly, Cargo's own SBOM precursor records it more precisely.
+- **`cargo cyclonedx`** (or `cargo sbom`) emits CycloneDX/SPDX for procurement and for the EU Cyber Resilience Act's SBOM expectation; ship it as a release asset and attach it to the image as an attestation.
+- **Sign what you ship:** `cosign sign` keyless (OIDC identity) plus `cosign attest --predicate sbom.json`; verify signatures in the admission controller (Kyverno / policy-controller) so an unsigned image cannot start. Sign the crate tarball too if you publish tools.
+- **Record the chain:** `--locked` + builder image digest + `--remap-path-prefix` (byte-stable paths) + SBOM + signature + build provenance (`actions/attest-build-provenance`). That bundle is what an auditor asks for, and it is reproducible from the tag.
+- **`cargo geiger`** counts `unsafe` in the graph — trend it rather than reading one number; a jump is worth a review even with clean advisories.
+- **`cargo vet`** is the only control here that catches a compromised-but-not-yet-advisory release: human-signed audits recorded per crate version.
 
 ## Pre-release checklist
 
-The gate commands themselves — `cargo fmt --all -- --check`, `CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features`, `cargo nextest run --locked --all-features` and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked` — are the ones the output contract requires; run all of them before shipping. Then the release-specific checks:
+The CI gate in [deployment.md](deployment.md#ci-pipeline) already covers format, clippy, tests, doctests, docs, and `audit`/`deny`. Release adds only what CI cannot answer:
 
 ```bash
-cargo test --locked --all-features        # doctests, which nextest does not run
-cargo semver-checks                       # the public API did not break
-cargo audit && cargo deny check           # no known vulnerability, no banned crate
-cargo package --allow-dirty               # the packaged tarball builds
-cargo build --release --locked            # the artefact reproduces from the lockfile
+cargo hack check --feature-powerset --no-dev-deps   # libraries with features
+cargo semver-checks                                 # published libraries
+cargo package --allow-dirty                         # published libraries: inspect the tarball
+cargo build --release --locked
+ldd target/release/myapp                            # static, or expected libc only
+./target/release/myapp --version
 ```
 
-Verify the artefact: `ldd target/release/myapp` prints nothing when the binary is statically linked, and `./target/release/myapp --version` proves it starts. If the crate is published, `cargo publish --dry-run` is the last check before the upload, and `cargo yank` is the reversal if the upload turns out to be wrong.
+If a bad crate reaches a registry, reverse it immediately with `cargo yank --version <ver>`.

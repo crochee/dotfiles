@@ -1,67 +1,147 @@
-**Load this reference when:** designing a Rust API, choosing ownership or error types, deciding between generics, `impl Trait` and `dyn Trait`, or setting the wire format and the log surface.
+**Load this reference when:** designing a crate's public API, choosing ownership/borrowing signatures, modeling domain invariants with newtypes/typestates/builders, designing library vs application error types, or setting serialization boundaries.
 
 ## Contents
 
-- [Borrow before you own](#borrow-before-you-own)
-- [Error types: thiserror vs anyhow](#error-types-thiserror-vs-anyhow)
-- [Enums and exhaustive matching](#enums-and-exhaustive-matching)
-- [Cow: borrow or own](#cow-borrow-or-own)
-- [Iterators, including fallible iteration](#iterators-including-fallible-iteration)
-- [Generics, impl Trait and dyn Trait](#generics-impl-trait-and-dyn-trait)
-- [Shared ownership and shared mutability](#shared-ownership-and-shared-mutability)
-- [Minimal public surface](#minimal-public-surface)
-- [Sealed traits: an API you can extend later](#sealed-traits-an-api-you-can-extend-later)
+- [Borrow before you own and sans-IO interfaces](#borrow-before-you-own-and-sans-io-interfaces)
+- [Strong types, newtypes and parse-don't-validate](#strong-types-newtypes-and-parse-dont-validate)
+- [Typestate and builder patterns](#typestate-and-builder-patterns)
+- [The DI and polymorphism ladder](#the-di-and-polymorphism-ladder)
+- [Error architecture: libraries, apps and panics](#error-architecture-libraries-apps-and-panics)
+- [Enums, exhaustive matching and modern control flow](#enums-exhaustive-matching-and-modern-control-flow)
+- [Cow and fallible iteration](#cow-and-fallible-iteration)
+- [Coherence, extension traits and sealed traits](#coherence-extension-traits-and-sealed-traits)
+- [Minimal public surface and API hygiene](#minimal-public-surface-and-api-hygiene)
 - [The serialization boundary](#the-serialization-boundary)
-- [Structured logging with tracing](#structured-logging-with-tracing)
-- [Unsafe policy](#unsafe-policy)
+- [RAII rollback with DropGuard](#raii-rollback-with-dropguard)
 
-## Borrow before you own
+## Borrow before you own and sans-IO interfaces
 
-Take `&str` / `&[T]` parameters and return borrowed data unless the callee must own it; ownership transfer is a decision, not a default. `[RAPI]` `AsRef<str>` covers `String`, `&str` and `Cow<'_, str>`; `Path` and `PathBuf` implement `AsRef<Path>` and `AsRef<OsStr>`, never `AsRef<str>`. Byte-index slicing of a `str` panics off a UTF-8 character boundary, so use `str::get`. `[REF]`
+Take `&str` / `&[T]` parameters and return borrowed data unless the callee must own it; ownership transfer is a decision, not a default. `[RAPI]`
+
+- **Accept `impl AsRef<T>` in functions (not structs):** `impl AsRef<str>` covers `String`, `&str`, and `Cow<'_, str>`; `impl AsRef<Path>` covers `Path`, `PathBuf`, `&str`, and `OsStr` (`Path` never implements `AsRef<str>`). For range inputs, accept `impl RangeBounds<T>` over `(usize, usize)`. `[MSRG]`
+- **Byte-index slicing of `str` panics off a UTF-8 boundary** — use `str::get`, or `floor_char_boundary`/`ceil_char_boundary` (Rust 1.91+). `[REF]`
+- **Sans-IO design (`M-IMPL-IO`):** Keep parsing, protocol state machines, and domain logic decoupled from `File`/`TcpStream` by taking `impl std::io::Read`/`Write` or `&[u8]` — yields N×M composability and deterministic unit testing without sockets or disks. `[MSRG]`
+- **Naming conventions (`C-CONV`, `M-WEASEL-WORDS`, `M-SHORT-NAMES`):** Follow `as_` (cheap borrow), `to_` (expensive/allocating conversion), `into_` (consuming conversion). Keep names short (`foo::Id`, not `foo::FooId`) and avoid OO weasel words (`Manager`, `Factory`, redundant `Service`). `[RAPI]` `[MSRG]`
+
+## Strong types, newtypes and parse-don't-validate
+
+Use the strongest stdlib type first (`PathBuf` over `String` for OS paths, `Duration` over `u64` milliseconds, `IpAddr` over `String`). For domain invariants (non-empty strings, valid ports, bounded percentages, tenant IDs), wrap in a **private-field newtype** that validates once at construction (`M-STRONG-TYPES-GUARD`): `[MSRG]`
 
 ```rust
-fn first(s: &str) -> &str {
-    let end = s.chars().next().map_or(0, char::len_utf8);
-    s.get(..end).unwrap_or_default()
+use std::num::NonZeroU16;
+
+/// A TCP port that can never be zero: the invariant is the type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Port(NonZeroU16);
+
+impl Port {
+    /// Infallible: the caller already holds a `NonZeroU16`.
+    pub const fn from_nonzero(value: NonZeroU16) -> Self { Self(value) }
+    pub const fn get(self) -> u16 { self.0.get() }
+}
+
+/// Typed error — a public API never returns `Result<T, &'static str>`.
+#[derive(Debug)]
+pub struct InvalidPort;
+
+impl std::fmt::Display for InvalidPort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("port must be non-zero")
+    }
+}
+impl std::error::Error for InvalidPort {}
+
+impl TryFrom<u16> for Port {
+    type Error = InvalidPort;
+    fn try_from(value: u16) -> Result<Self, Self::Error> {
+        NonZeroU16::new(value).map(Self).ok_or(InvalidPort)
+    }
 }
 ```
 
-## Error types: thiserror vs anyhow
+- Conversions from weaker types into a constrained newtype implement `TryFrom`/`FromStr`, never infallible `From`.
+- Do **not** implement `Deref<Target = Inner>` on domain newtypes just to inherit methods — it breaks encapsulation and makes method resolution surprising; expose intentional methods or `AsRef<Inner>`.
 
-`thiserror` derives `Display` and `Error`; `#[from]` implies `#[source]`, so `Error::source()` walks the chain. `anyhow::Context::with_context` attaches context at the call site without inventing types, so the chain survives the conversion. `[RAPI]`
+## Typestate and builder patterns
+
+- **Typestate:** Encode lifecycle transitions (e.g., `Connection<Disconnected>` → `Connection<Authenticated>`) as zero-sized marker types (`PhantomData<S>`) so invalid call sequences fail to compile instead of panicking at runtime. Keep typestates shallow (1 parameter) so callers are not burdened by nested generics (`M-SIMPLE-ABSTRACTIONS`).
+- **Builders (`M-INIT-BUILDER`, `M-BUILD-RESULT`):** Use a builder when construction takes >3–4 parameters or optional config. Keep per-field setters **infallible** and perform all validation (including cross-field checks) in a single `.build() -> Result<T, BuildError>` — or derive compile-time-checked builders with [`bon`](https://bon-rs.com/). `[MSRG]`
 
 ```rust
-use thiserror::Error;
+let client = Client::builder()
+    .endpoint("https://api.example.com")
+    .timeout(std::time::Duration::from_secs(5))
+    .build()?; // single fallible validation point
+```
 
-#[derive(Debug, Error)]
-pub enum AppError {
-    #[error("entity {0} not found")]
-    NotFound(String),
-    /// `#[from]` also makes this the `source`.
-    #[error("io error")]
-    Io(#[from] std::io::Error),
+## The DI and polymorphism ladder
+
+Follow the escalation ladder rather than importing interface-heavy OOP (`M-DI-HIERARCHY`): `[MSRG]`
+
+1. **Concrete type** — default when only one production implementation exists.
+2. **Enum dispatch** — when variants are a closed set (e.g., native + `#[cfg(feature = "test-util")]` mock, or 2–3 backends). Zero vtable, supports `async fn` and generics natively.
+3. **Generics (`impl Trait` / `<T: Bound>`)** — when callers supply custom implementations and the generic does not nest visibly on service structs. Use named `<T: Bound>` when callers may turbofish; `impl Trait` when anonymous. Multiple bounds (`impl Display + Clone`) are one anonymous parameter. `[REF]`
+4. **`dyn Trait` behind a newtype** — when generics would cause nested types (`Service<Backend<Store>>`, forbidden by `M-SIMPLE-ABSTRACTIONS`) or compile-time monomorphization bloat, or an open runtime plugin set is required. Wrap `Arc<dyn Store>` inside a concrete struct (`struct DynStore(Arc<dyn Store>)`) so smart pointers never leak into public APIs (`M-AVOID-WRAPPERS`). `[MSRG]`
+
+**Cheaply cloneable services (`M-SERVICES-CLONE`):** Service handles (`Client`, `Pool`, `Store`) should wrap `Arc<Inner>` internally and derive/implement `Clone` so callers pass handles directly instead of juggling `Arc<Mutex<Client>>`. `[MSRG]`
+
+## Error architecture: libraries, apps and panics
+
+Choose the error representation by who consumes the crate:
+
+| Crate role | Representation | Why |
+|---|---|---|
+| **Closed domain / internal crate** | `thiserror` typed `enum` | Exhaustive matching on known domain failure modes; `#[from]` implies `#[source]` `[RAPI]` |
+| **Evolving public library** | Canonical opaque `struct` wrapping private `ErrorKind` + `Backtrace` + `is_xxx()` methods (`M-ERRORS-CANONICAL-STRUCTS`) | Lets you add/change internal failure causes without breaking semver, captures backtraces, exposes predicates callers can branch on `[MSRG]` |
+| **Application / CLI / binary** | `anyhow::Result` (or `eyre`) + `.with_context(\|\| ...)` | Preserves full error chain and call-site context without boilerplate enums; pick one app error crate workspace-wide `[MSRG]` |
+| **Zero-dependency library** | Hand-written `Display` + `std::error::Error` | Avoids proc-macro compile time when few errors exist |
+
+```rust
+use std::backtrace::Backtrace;
+
+#[derive(Debug)]
+enum ErrorKind {
+    Io(std::io::Error),
+    InvalidFormat,
+}
+
+/// Canonical library error: opaque struct with backtrace and branchable predicates.
+#[derive(Debug)]
+pub struct StorageError {
+    inner: Box<StorageErrorInner>, // boxed to keep Result<T, E> small on the Ok hot path
+}
+
+#[derive(Debug)]
+struct StorageErrorInner {
+    kind: ErrorKind,
+    backtrace: Backtrace,
+}
+
+impl StorageError {
+    pub fn is_io(&self) -> bool { matches!(self.inner.kind, ErrorKind::Io(_)) }
+    pub fn is_retryable(&self) -> bool { self.is_io() }
 }
 ```
 
-## Enums and exhaustive matching
+- **Keep `Result` error types small:** Box error payloads (`Box<ErrorInner>`) whenever an error struct/enum grows large (`clippy::result_large_err`) — large errors bloat stack frames even when returning `Ok`.
+- **Panics vs `Result` (`M-PANIC-IS-STOP`, `M-PANIC-ON-BUG`, `M-PANIC-MESSAGE`):**
+  - Return `Result` for all expected runtime/external failures (I/O, bad input, network, permissions).
+  - Panic on **detected programming bugs / broken invariants** (never invent an unhandleable `Error::Bug` variant), always with an actionable message via `.expect("invariant: ...")` or `assert!(cond, "got {x}")`.
+  - Never use `catch_unwind` in libraries to continue after panics — a caught panic can leave invariants torn. The one legitimate call site is an `extern "C"` export, which must not unwind into foreign code (see [unsafe-and-ffi.md](unsafe-and-ffi.md#ffi-architecture--sys--ffi-and-cc-interop)). `[MSRG]`
 
-Model states as an enum and let the compiler enforce every case. `[RAPI]` `#[non_exhaustive]` only counts where the *defining* crate put it: it has no effect inside that crate, and only downstream matches gain a required wildcard arm. `[REF]`
+## Enums, exhaustive matching and modern control flow
 
-```rust
-#[derive(Debug, Clone, Copy)]
-pub enum State {
-    Idle,
-    Running,
-}
-```
+- Model states as an enum and let exhaustiveness checking catch missing cases. `[RAPI]`
+- `#[non_exhaustive]` only affects **downstream** crates (requiring a wildcard `_` arm); inside the defining crate matching remains exhaustive. `[REF]`
+- **Modern idioms (gate each on the crate's `rust-version`):**
+  - `let` chains (edition 2024, Rust 1.88+): `if let Some(user) = auth && user.is_active() { ... }` eliminates rightward match drift.
+  - `if let` match guards: `Event::Msg(raw) if let Ok(parsed) = parse(raw) => ...` binds in the guard instead of nesting a second `match`.
+  - Never type `!` (Rust 1.100+): now nameable anywhere, so `Result<T, !>` is the canonical infallible signature; `std::convert::Infallible` became an alias of `!`. The same release changed never-type fallback from `()` to `!` in pre-2024 editions — expect stricter unreachable-code detection and rare inference regressions.
 
-## Cow: borrow or own
+## Cow and fallible iteration
 
-`Cow<'_, str>` holds a `&str` until a transformation needs an owned `String`. Prefer `&str` in the signature and `Cow` in the return type when the function usually returns its input unchanged: `Cow::Borrowed(s)` while nothing changed, `Cow::Owned(next)` after a rewrite that had to allocate. `[RAPI]`
-
-## Iterators, including fallible iteration
-
-Chain adapters and collect once. `[STYLE]` `try_for_each` and `try_fold` are iterator methods, not free functions, and `?` needs a closure that returns `Result` — a bare `.try_for_each(|f| …?)` with a `()` body does not compile. `try_fold` threads the accumulator and ends at the first `Err`. `[RAPI]`
+- **`Cow<'_, str>` / `Cow<'_, [u8]>`:** Accept `&str` and return `Cow<'_, str>` when the common path returns input unchanged (`Cow::Borrowed(s)`) and only rare rewrites allocate (`Cow::Owned(next)`). `[RAPI]`
+- **Fallible iteration:** Chain iterator adapters and collect once (`collect::<Result<Vec<_>, _>>()`), or use `try_fold` / `try_for_each` (returning `Result`, stopping at the first `Err`) with pre-allocated capacity. `[STYLE]`
 
 ```rust
 fn parse_all(fields: &[&str]) -> Result<Vec<u32>, std::num::ParseIntError> {
@@ -72,126 +152,60 @@ fn parse_all(fields: &[&str]) -> Result<Vec<u32>, std::num::ParseIntError> {
 }
 ```
 
-## Generics, impl Trait and dyn Trait
+## Coherence, extension traits and sealed traits
 
-`impl Trait` in argument position is an **anonymous type parameter**: the caller cannot name it, cannot turbofish it, and it does not appear in the generic list. Multiple bounds are legal — `impl Display + Clone` is one anonymous parameter with two bounds. `[REF]` C-GENERIC covers generics versus a concrete type, not turbofishing. `[RAPI]` A generic parameter is monomorphised: no vtable, no allocation, and it inlines; `dyn` costs an indirection and accepts an open set of implementors.
-
-```rust
-use std::fmt::Display;
-/// Argument position: anonymous, and several bounds are legal.
-fn show(item: impl Display + Clone) -> String {
-    format!("{item}")
-}
-/// A named generic: the caller may turbofish.
-fn parse_it<T: std::str::FromStr>(s: &str) -> Result<T, T::Err> { s.parse() }
-```
-
-## Shared ownership and shared mutability
-
-| Need | Use | Reason |
-|---|---|---|
-| Shared ownership across threads | `Arc<T>` | `Send`/`Sync` only when `T` is; the atomic count is the cost. |
-| Shared ownership in one thread | `Rc<T>` | No atomics; not `Send`. |
-| Mutable access from several threads | `Mutex<T>` | The lock serialises access; a panicked holder poisons it. |
-| Mutable access in one thread | `RefCell<T>` | Runtime borrow checks, no OS lock; not `Sync`. |
-
-A poisoned `Mutex` still yields its data: recover the guard with `counter.lock().unwrap_or_else(|err| err.into_inner())` instead of unwrapping the poison. `[REF]`
-
-## Minimal public surface
-
-`pub mod api;` publishes the module and everything in it; `mod api;` plus `pub use` publishes only the names you name. `[RAPI]`
-
-```rust
-// The module is private; only the re-exported names are public.
-mod api {
-    pub struct Request;
-    pub struct Service;
-}
-
-pub use api::{Request, Service};
-```
-
-## Sealed traits: an API you can extend later
-
-A public trait promises that any type may implement it; a trait nobody outside the crate should implement is a different promise, and you cannot retract it once the trait is public. Sealing closes the set of implementors without changing the signature: a private supertrait the public trait requires.
+- **Orphan rule:** You may implement `Trait` for `Type` only if either `Trait` or `Type` is defined in your crate. Workarounds: wrap the foreign type in a local newtype, or define a local **extension trait** (`pub trait StrExt { fn ... }`) implemented for the foreign type. `[REF]`
+- **Sealed traits:** When a public trait must not be implemented by downstream crates (so you can add methods without breaking semver), require a private supertrait:
 
 ```rust
 mod sealed {
     pub trait Sealed {}
 }
 
-/// A store only this crate's types may implement.
+/// Only types within this crate may implement `Store`.
 pub trait Store: sealed::Sealed {
     fn get(&self, key: &str) -> Option<String>;
 }
-
-pub struct MapStore;
-
-impl sealed::Sealed for MapStore {}
-impl Store for MapStore {
-    fn get(&self, key: &str) -> Option<String> { Some(key.to_string()) }
-}
 ```
 
-A user sees `impl Store for MyType` fail with a private-trait error rather than a missing-method error, which is the point.
+## Minimal public surface and API hygiene
+
+- **Private modules + explicit `pub use`:** Keep modules private (`mod api;`) and re-export only intentional names (`#[doc(inline)] pub use api::{Request, Service};`). Avoid `pub use foo::*;` glob re-exports (`M-NO-GLOB-REEXPORTS`) and avoid custom `prelude` modules (`M-NO-PRELUDE`). `[RAPI]` `[MSRG]`
+- **Single canonical path (`M-SINGLE-ITEM-PATH`):** Expose each public item through one path; do not re-export third-party types (`M-FOREIGN-REEXPORTS`) and avoid leaking third-party crate types in public signatures unless essential or feature-gated (`M-DONT-LEAK-TYPES`). `[MSRG]`
+- **Eager common traits (`C-COMMON-TRAITS`, `M-PUBLIC-DEBUG`):** Implement `Debug` on every public type — **with a manual redacting impl and unit test** for types holding secrets/tokens/PII (`write!(f, "ApiKey([REDACTED])")`). Implement `Display` for human-readable types and errors. `[RAPI]` `[MSRG]`
+- **Regular functions over associated utilities (`M-REGULAR-FN`):** Reserve associated functions on `impl T` for constructors (`new`, `from_*`); put stateless helpers as module functions. `[MSRG]`
+- **Canonical doc sections (`M-CANONICAL-DOCS`):** First doc line ≤15 words; document `# Errors`, `# Panics`, `# Safety`, and `# Examples` (runnable doctest) on public items. `[MSRG]`
+- **Ship the build metadata, not just the prose:** `[package.metadata.docs.rs] all-features = true` + `rustdoc-args = ["--cfg", "docsrs"]`, feature-gated items marked `#[cfg_attr(docsrs, doc(cfg(feature = "x")))]`, and `#![doc = include_str!("../README.md")]` so the crate front page and the README cannot drift.
+- **Direct the compiler's error message:** `#[diagnostic::on_unimplemented(message = "...", label = "...", note = "...")]` (stable) turns "trait bound not satisfied" into an actionable error — the highest-leverage DX work in a generic API.
+- **Mark the contract in the type system:** `#[must_use]` on pure or ignored-at-your-peril returns, `#[track_caller]` on panicking helpers so the panic points at the caller, `#[deprecated(since, note)]` on removals, and a `SECURITY.md` + `CHANGELOG.md` next to `README.md`.
 
 ## The serialization boundary
 
-Derives belong to the *wire* type, not the domain type: keep them apart and convert in between, so a schema change never rewrites the business rules. Untrusted input gets its own type, a closed schema via `#[serde(deny_unknown_fields)]`, and a `TryFrom` into the domain type — a `Deserialize` impl that can build an invalid domain value is a bug waiting for a bad payload. `#[serde(default)]` marks an optional field, `#[serde(rename_all = "camelCase")]` renames only where the wire format demands it, and adding or removing a field is a breaking change for `cargo semver-checks` to catch. [serde](https://serde.rs/)
+Keep *wire* types separate from *domain* types: derives (`Serialize`/`Deserialize`) live on wire DTOs, and `TryFrom<WireDto>` constructs validated domain types. Untrusted input uses `#[serde(deny_unknown_fields)]` so typos or unexpected keys fail closed instead of being silently dropped. [serde](https://serde.rs/)
 
 ```rust
 use serde::Deserialize;
-/// The wire format of a new-account request.
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewAccountRequest {
     name: String,
 }
 
-/// A validated domain account.
-pub struct Account { pub name: String }
+pub struct Account {
+    name: String,
+}
 
 impl TryFrom<NewAccountRequest> for Account {
-    type Error = String;
+    type Error = &'static str;
     fn try_from(r: NewAccountRequest) -> Result<Self, Self::Error> {
         let name = r.name.trim().to_string();
-        if name.is_empty() { return Err("name must not be empty".into()); }
+        if name.is_empty() { return Err("name must not be empty"); }
         Ok(Account { name })
     }
 }
 ```
 
-## Structured logging with tracing
+## RAII rollback with DropGuard
 
-A library emits events; it never installs a subscriber — the binary installs exactly one. Events carry fields rather than an interpolated string so a log index can filter on them, `#[instrument]` opens a span around the call, and a `?` on a failed call ends the span while the caller adds context. Never log a secret or a personal datum, and emit no `debug!` per iteration on a hot path; the subscriber reads `RUST_LOG`. [tracing](https://docs.rs/tracing/latest/tracing/)
-
-```rust
-use tracing::instrument;
-
-/// Load one user and record what happened.
-#[instrument(fields(user_id = %user_id))]
-pub fn load_user(user_id: u64) -> anyhow::Result<u64> {
-    let found = user_id; // stands in for the storage query
-    tracing::info!(user_id = %found, "user loaded");
-    Ok(found)
-}
-```
-
-## Unsafe policy
-
-Default to `#![forbid(unsafe_code)]` at the crate root: `forbid` cannot be overridden by an inner `allow` or `warn`. `[REF]` A crate that genuinely needs `unsafe` keeps it in one module, drops that attribute, and documents the invariant that makes it sound in a `SAFETY:` comment above every block — the invariant, not the operation. Expose only a safe wrapper whose `# Safety` section states what the caller must guarantee. `[NOM]`
-
-```rust
-#![allow(unsafe_code)]
-
-use std::mem::MaybeUninit;
-
-/// View the initialized prefix of a partially initialized buffer.
-///
-/// # Safety
-/// The first `len` bytes of `buf` must be initialized.
-pub unsafe fn from_raw(buf: &[MaybeUninit<u8>], len: usize) -> &[u8] {
-    // SAFETY: the caller guarantees the first `len` bytes are initialized.
-    unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), len) }
-}
-```
+Use `core::mem::DropGuard` (stable Rust 1.100+) for scope-bound cleanup or transactional rollback across early returns, `?`, and panics — call `DropGuard::dismiss(guard)` on the commit path. (For pre-1.100 MSRVs, implement a small local `Drop` guard struct or use `scopeguard`.)

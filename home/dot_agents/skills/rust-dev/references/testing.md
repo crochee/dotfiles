@@ -1,62 +1,188 @@
-**Load this reference when:** writing Rust tests, choosing a test tool, wiring coverage and benchmarks into CI, or hunting undefined behaviour and slow paths.
+**Load this reference when:** choosing which test layer a risk needs, writing unit/integration/contract/property tests, driving a deployed service end to end, proving resilience with fault injection, load or soaking a service, deciding what runs in which CI tier, or reviewing whether a suite actually catches bugs.
 
 ## Contents
 
-- [Manifest: the dependencies the tools need](#manifest-the-dependencies-the-tools-need)
+- [Testing strategy: confidence per risk](#testing-strategy-confidence-per-risk)
+- [Layer 0: compiler and static gates](#layer-0-compiler-and-static-gates)
+- [The decision table: risk to layer](#the-decision-table-risk-to-layer)
+- [What not to test](#what-not-to-test)
+- [CI tiers: what runs when](#ci-tiers-what-runs-when)
 - [The test runner: cargo nextest](#the-test-runner-cargo-nextest)
 - [Unit tests](#unit-tests)
+- [Integration and end-to-end tests](#integration-and-end-to-end-tests)
+- [Contract testing](#contract-testing)
 - [Table-driven tests with rstest](#table-driven-tests-with-rstest)
-- [Mocking with mockall](#mocking-with-mockall)
+- [Snapshot and compile-fail UI tests: insta and trybuild](#snapshot-and-compile-fail-ui-tests-insta-and-trybuild)
+- [Mocking: sans-IO test-util vs mockall](#mocking-sans-io-test-util-vs-mockall)
 - [Async tests](#async-tests)
 - [Property-based tests with proptest](#property-based-tests-with-proptest)
-- [Feature-flag matrix testing](#feature-flag-matrix-testing)
-- [Benchmarks with criterion](#benchmarks-with-criterion)
-- [Doc tests](#doc-tests)
-- [Coverage with cargo-llvm-cov](#coverage-with-cargo-llvm-cov)
-- [Finding undefined behaviour with Miri](#finding-undefined-behaviour-with-miri)
 - [Fuzzing boundaries with cargo-fuzz](#fuzzing-boundaries-with-cargo-fuzz)
-- [Profiling hot paths](#profiling-hot-paths)
+- [Mutation testing with cargo-mutants](#mutation-testing-with-cargo-mutants)
+- [Concurrency model checking with loom](#concurrency-model-checking-with-loom)
+- [Deterministic simulation and fault injection](#deterministic-simulation-and-fault-injection)
+- [Load, stress and soak testing](#load-stress-and-soak-testing)
+- [Feature-flag matrix testing](#feature-flag-matrix-testing)
+- [Benchmarks: divan, criterion and gungraun](#benchmarks-divan-criterion-and-gungraun)
+- [Doc tests, coverage and Miri](#doc-tests-coverage-and-miri)
+- [Regression and smoke testing](#regression-and-smoke-testing)
+- [Acceptance, UAT and the process blind spots](#acceptance-uat-and-the-process-blind-spots)
 
-## Manifest: the dependencies the tools need
+## Testing strategy: confidence per risk
 
-Every test tool is a dev-dependency, and each needs specific features. Add them with `cargo add --dev proptest mockall rstest criterion` and `cargo add --dev tokio --features macros,rt,rt-multi-thread,time`. Pin a version only to reproduce an existing setup, and check that version's MSRV against the crate's own `rust-version` first. Criterion needs the bench harness disabled with a `[[bench]]` entry carrying `harness = false`.
+The goal is not coverage breadth; it is **the highest confidence per risk for the smallest tool set**. The type system, exhaustiveness checks, ownership, and lint gates already discharge most of what a dynamic-language suite spends its budget on, so the remaining budget goes where the compiler is blind: **semantics, boundaries, time, failure, and other processes**.
+
+Two rules keep the budget honest:
+
+- **Each risk gets exactly one owning layer.** If a risk is not named in [the decision table](#the-decision-table-risk-to-layer), no test covers it — say so instead of assuming coverage.
+- **Every test claims a failure it can catch.** A test that cannot name the bug it would catch is deleted or rewritten; [mutation testing](#mutation-testing-with-cargo-mutants) audits that claim at scale.
+
+## Layer 0: compiler and static gates
+
+Static analysis is the cheapest tier: it runs in the editor, fails in seconds, and never flakes.
+
+| Gate | Catches | Command |
+|---|---|---|
+| Type checker, exhaustiveness, borrow checker | Wrong shapes, unhandled variants, use-after-move, data races | `cargo check --workspace --all-targets` |
+| `rustfmt` | Formatting drift, review noise | `cargo fmt --all -- --check` |
+| `clippy` (all + pedantic + selected restriction) | `unwrap`, `clone_on_ref_ptr`, `large_futures`, `result_large_err`, `await_holding_lock`, `map_err_ignore` | `CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features` |
+| `cargo-deny` / `cargo-audit` | Known CVEs, licence violations, banned or duplicated crates | `cargo deny check && cargo audit` |
+| `cargo-semver-checks` | Accidental breaking change in a published library | `cargo semver-checks` |
+| `cargo hack` | Feature combinations that only compile with defaults | `cargo hack check --feature-powerset --no-dev-deps` |
+| `trybuild` | A public invariant that must *fail* to compile | `cargo test --test ui` |
+| Miri / sanitizers | Undefined behaviour behind `unsafe` | see [below](#doc-tests-coverage-and-miri) |
+
+Deny warnings through Cargo (`CARGO_BUILD_WARNINGS=deny`, Rust 1.97+) rather than `RUSTFLAGS="-D warnings"`, which busts the artifact cache on every CI run. `[CARGO]`
+
+## The decision table: risk to layer
+
+| Coverage area | Layer and tool | Write it when | Confidence bought |
+|---|---|---|---|
+| **Static checks** | `cargo check`, `clippy`, `fmt`, `deny`/`audit`, `semver-checks` | Always, every PR | Types, lints, licences, CVEs, API breaks |
+| **Unit** | `#[test]` + `assert!`, inline `#[cfg(test)]` | Always — private logic the public API cannot reach | Local behaviour, edge arithmetic, state machines |
+| **Integration** | `tests/` directory (one binary per suite) | Every published library, and a service's pure logic surface (no sockets, no real DB) | That the *public* API contract works as documented |
+| **Service E2E** | Single-binary `tests/e2e/main.rs` driving the real router or binary: `testcontainers`/`#[sqlx::test]`, `wiremock`, `reqwest`/`tonic` client | Any service whose wiring, serialization, DB behavior, or side effects need proof | Real sockets, real DB, real serialization, real routing, real side effects |
+| **Contract** | `pact_consumer` + `pact_verifier`/`pact_verifier_cli`, or schema + golden fixtures | Every cross-service or cross-team boundary | That a provider never silently breaks a consumer |
+| **Property** | `proptest` (+ `proptest-state-machine`) | Parsers, codecs, serializers, core algorithms, state machines | Invariants across inputs no hand-written case imagined |
+| **Snapshot** | `insta` | CLI/HTTP output, rendered diagnostics, proc-macro expansion, JSON/TOML payloads | Stability of complex output without brittle `assert_eq!` |
+| **Mock / stub** | `mockall` on traits you own; prefer real doubles | Only where no real double exists (no in-memory impl, fake clock, temp dir) | Isolation of a trait seam — nothing else |
+| **Robustness / fault** | `turmoil`, `fail`, Toxiproxy, chaos in staging | Code with retries, timeouts, circuit breakers, rollback, or multi-node consensus | That failure paths *fire* — not just that they compile |
+| **Load / stress / soak** | `oha`, `goose`, `k6` against a deployed target | Any service with a throughput or latency SLO | Saturation point, p99 under concurrency, leak-free hours |
+| **Benchmark** | `divan`, `criterion`, `gungraun` | Any module with a performance baseline | Function-level regression detection, noiseless in CI |
+| **Fuzz** | `cargo-fuzz` + `arbitrary` | Every parser, decoder, deserializer, protocol frame | Panics and UB on adversarial input |
+| **Mutation** | `cargo-mutants` | Nightly on domain crates; `--in-diff` on critical PRs | That the suite actually fails when behaviour changes |
+| **UI E2E** (only if the artifact *is* a UI) | `ferridriver`, `thirtyfour`, `fantoccini`, or Playwright from the UI repo | WASM/desktop front ends written in Rust — a handful of journeys | That a user can finish the critical journey in a browser |
+| **Compatibility matrix** | CI matrix + `testcontainers` + `cargo-zigbuild` | Cross-platform binaries, MSRV promise, multi-version middleware | That every supported combination is supported |
+| **Smoke / regression** | Deploy gate + named regression tests | After every deploy; on every fixed bug | Deployability, and that fixed bugs stay fixed |
+| **Acceptance / UAT** | Human sign-off on staging against written criteria | Every user-visible release | Business correctness — not automatable |
+| **Monitoring / alerts** | SLO rules + fault injection in staging | Before the first production deploy | That an incident pages someone with a runbook |
+
+## What not to test
+
+Spend the budget elsewhere when the compiler already proves it:
+
+- **Type-level facts** — that `Err` returns `Err`, that an enum variant exists, that a field is `pub`.
+- **Plumbing an integration test already covers** — handler → service → repository wired end to end needs no three additional mock-level unit tests.
+- **Trivial getters, `Default`/`From` impls, `Debug` output** — except secret redaction, which *is* a security assertion.
+- **Tautologies** — a constant asserted against itself, or the implementation re-written inside the assertion (`M-TAUTOLOGICAL-TESTS`). `[MSRG]`
+- **Implementation detail with no contract** — if a legitimate refactor changes it, the test pinned the wrong thing.
+
+## CI tiers: what runs when
+
+Fast feedback and deep verification are different jobs; running everything on every PR buys a slow queue and flaky retries. `[PERF]` `[MSRG]`
+
+| Tier | Runs | Target | Rule |
+|---|---|---|---|
+| **Every PR** | `fmt`, `clippy`, `audit`, `deny`, `semver-checks` (libraries), MSRV check on the declared `rust-version`, `nextest --workspace` for unit + integration (prune with `-p` only after the measured suite exceeds the budget), `cargo test --doc`, `trybuild`, feature-powerset for changed crates | < 10 min | Nothing slow, nothing that needs a browser or a cluster |
+| **Merge / nightly** | Full-workspace `nextest`; `proptest` with raised `PROPTEST_CASES`; time-boxed `cargo-fuzz` per parser; benchmark comparison vs baseline; contract provider verification; short load or soak (10 s–2 min); container/DB matrix | < 45 min | Deterministic budgets; publish the comparison as an artifact |
+| **Weekly / pre-release** | Hours-long soak; UI E2E if a UI ships; `cargo-mutants` report; Miri on `unsafe` crates; long fuzz campaign; full compatibility matrix; chaos game day; rollback drill; UAT sign-off | overnight | Every result is an artifact a release can cite |
+
+Pipeline mechanics (workflow YAML, caching, matrices) live in [deployment.md](deployment.md#ci-pipeline); this table is the policy those mechanics implement.
 
 ## The test runner: cargo nextest
 
-`cargo nextest run` runs **each test in its own process**, while `cargo test` runs a binary's tests in one shared process. That difference decides the flaky-test question: under `cargo test`, a test that panics takes down the whole binary and every other test in it is cancelled with it; under nextest only the panicking test dies. The per-test process also gives each test its own timeout and its own environment, so tests cannot corrupt each other's state through a global. [nextest](https://github.com/nextest-rs/nextest)
+`cargo nextest run` runs **each test in its own process**, while `cargo test` runs a binary's tests in one shared process — so one abort or corrupted global no longer takes down the rest. [nextest](https://github.com/nextest-rs/nextest)
 
 ```bash
 cargo install cargo-nextest --locked
-cargo nextest run --locked --all-features   # --profile ci for retries
+cargo nextest run --locked --workspace      # --profile ci for retries + JUnit XML; feature combinations belong to `cargo hack`
 ```
 
-Installing from source requires `--locked`. **nextest does not run doctests** — `cargo test --doc` stays a separate step. For a large suite, `--partition slice:m/n` splits the tests into `n` contiguous slices and `--partition hash:m/n` splits them by a hash of the test name, so the partition is stable across runs; `cargo nextest archive` captures the build and test binaries so a failed CI job reproduces locally without rebuilding. [nextest-partitioning](https://nexte.st/docs/ci-features/partitioning/)
+```toml
+# .config/nextest.toml — cap concurrency on shared resources and configure CI retries
+[test-groups]
+db-heavy = { max-threads = 4 }
+
+[profile.ci]
+retries = { backoff = "exponential", count = 2, delay = "1s" }
+slow-timeout = { period = "30s", terminate-after = 2 }
+fail-fast = false
+junit = { path = "junit.xml" }
+```
+
+- **nextest does not run doctests** — keep `cargo test --doc --locked` as a separate step.
+- For large suites: `--partition hash:m/n` (stable shards) and `cargo nextest archive` (compile once, fan out without rebuilding). [nextest-partitioning](https://nexte.st/docs/ci-features/partitioning/)
+- Mark genuinely slow suites with a profile filter or a separate test binary rather than `#[ignore]`, so the nightly tier still runs them.
 
 ## Unit tests
 
-Keep tests in the same file as the code they cover, in a `#[cfg(test)]` module. A private item is reachable from the test module; a public API is tested from an integration test in `tests/`. Name the behaviour, not the mechanics: `adds_two_positive_numbers` survives a refactor of `add`; `test_add` does not.
+Keep private-implementation tests in the same file under `#[cfg(test)] mod tests`; tests that only touch the public API belong in `tests/` so `src/` stays legible (`M-INTEGRATION-TESTS`). `[MSRG]` Name the behaviour, not the mechanics: `adds_two_positive_numbers` survives a refactor, `test_add` does not.
 
-```rust
-pub fn add(a: i32, b: i32) -> i32 { a + b }
+Prefer testing a **pure function over its wrapper**: extract the decision into a sans-IO function and test that, leaving the thin I/O wrapper to the integration tier (see [mocking](#mocking-sans-io-test-util-vs-mockall)).
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn adds_two_positive_numbers() { assert_eq!(add(2, 2), 4); }
-}
-```
+## Integration and end-to-end tests
+
+For a service, **E2E means the real binary over its real protocol boundary** — HTTP, gRPC, or a queue — with real dependencies, asserting the side effects (rows written, messages published, emails handed to a sink). It never means driving the API through a browser: that tests the frontend, and it is the slowest, flakiest way to reach a handler.
+
+| Shape | Target lifecycle | External dependencies | Primary crates |
+|---|---|---|---|
+| **In-process black-box** | `tokio::spawn` bound to `127.0.0.1:0` | Per-test DB/schema + HTTP mock | `reqwest`, `wiremock`, `#[sqlx::test]` |
+| **Containerized deps** | In-process app, containerized datastores | Ephemeral Docker containers | `testcontainers`, `testcontainers-modules` |
+| **CLI / binary black-box** | Spawn the compiled binary | `tempfile` + HTTP mock | `assert_cmd`, `predicates`, `trycmd`/`snapbox` |
+| **Deployed target** | Pre-deployed environment (Compose / K8s) | The whole stack | `reqwest`/`tonic` client + `libtest-mimic` (`harness = false`), or a `publish = false` `[[bin]]` crate |
+
+**Layout: one binary per suite.** Cargo links every top-level `tests/*.rs` as its own binary, multiplying link time. `[MATKLAD]` Group modules under one entry point (`tests/e2e/main.rs` with `mod helpers; mod auth;`) so the suite links once; isolate cluster-targeted suites in a dedicated `publish = false` crate.
+
+**In-process black-box.** Bind the server to `127.0.0.1:0` and read `local_addr().port()` so parallel tests never collide. Give each test its own database or schema (`#[sqlx::test]`, or a UUID-named database created in `spawn_app`) and stub third-party HTTP with [wiremock](https://docs.rs/wiremock/latest/wiremock/).
+
+**Containerized dependencies.** [testcontainers](https://rust.testcontainers.org/quickstart/testcontainers/) starts real Postgres, MariaDB, Redis, or Kafka and stops them on `Drop`, keeping local and CI runs identical without shared mutable state. The image tag is the compatibility knob: parameterize it (`POSTGRES_IMAGE`) and let CI's matrix set it (see [deployment.md](deployment.md#compatibility-matrix)).
+
+**CLI black-box.** Drive the compiled binary with [assert_cmd](https://docs.rs/assert_cmd/latest/assert_cmd/), assert streams and exit status with `predicates`, isolate the filesystem with `tempfile::TempDir`, and use `trycmd`/`snapbox` for snapshot-heavy output.
+
+**Deployed target (cross-service E2E).** Play the role of a real client: authenticate, call the public API, then assert observable effects through *other* interfaces — the row exists in the DB, the event landed on the topic, the outbox drained, the downstream stub recorded the call. Seed fixtures through the API or a migration, never by poking the datastore the service will read. Declare `[[test]] harness = false` with [libtest-mimic](https://docs.rs/libtest-mimic/latest/libtest_mimic/) when the suite needs `before_all`/`after_all`, and give it explicit CLI flags for base URL, credentials, and timeout so one binary serves every environment.
+
+**UI E2E — only when the Rust artifact is itself a UI** (Leptos/Yew/Dioxus/WASM, Tauri desktop). Then use [`ferridriver`](https://crates.io/crates/ferridriver) (Playwright-compatible API, no Node toolchain), Playwright from the UI repo, [`thirtyfour`](https://crates.io/crates/thirtyfour) (WebDriver), or [`fantoccini`](https://crates.io/crates/fantoccini) (async WebDriver). Cap it at the handful of journeys whose failure is a business incident; seed data through the API; select by role/label, never CSS class; capture trace/screenshot on failure; quarantine flakes with an owner instead of retrying silently.
+
+**Isolation rules for every shape:**
+- Poll a readiness endpoint with bounded timeout and backoff — never a fixed `tokio::time::sleep`.
+- Cap concurrency on shared resources with nextest test groups; configure `retries`/`slow-timeout` only for network-bound profiles.
+- Tie cleanup to RAII (`Drop`), unique namespaces, or container labels so aborted runs leave nothing behind.
+
+## Contract testing
+
+A contract test answers the one question no other layer can: *if the provider changes, does the consumer break?* Neither side's unit tests nor an E2E test you happen to own proves that across team boundaries. `[PACT]`
+
+| Side | Crate | What it does |
+|---|---|---|
+| Consumer | [`pact_consumer`](https://docs.rs/pact_consumer/latest/pact_consumer/) | Mocks the provider in a normal test and records the interactions as pact JSON |
+| Provider | [`pact_verifier`](https://docs.rs/pact_verifier/latest/pact_verifier/) / [`pact_verifier_cli`](https://crates.io/crates/pact_verifier_cli) | Replays the broker's pacts against the running provider, including provider-state setup |
+
+Flow: the consumer test publishes the pact to a broker tagged with its branch → the provider's CI verifies every pact for its branch → the release gate calls `pact-broker can-i-deploy --pacticipant <name> --to-environment production`. `can-i-deploy` is the actual guarantee; publishing pacts without it is bookkeeping.
+
+**When a broker is too much machinery,** pick exactly one schema mechanism per boundary:
+
+- **Golden fixtures:** commit the previous release's real payloads under `tests/fixtures/` and assert new code still parses them, and that old code can parse new output where forward compatibility is promised.
+- **Protobuf:** `buf breaking --against '.git#branch=main'` is a contract test for gRPC.
+- **OpenAPI:** `oasdiff breaking` (or `openapi-diff`) fails the build on a removed field, a narrowed type, or a new required property.
+- **Round-trip property:** `proptest` on `decode(encode(x)) == x` catches codec drift but proves nothing about *other* implementations — it never replaces a contract test at a cross-team boundary.
+
+A contract test belongs to the **consumer**; the verification belongs to the **provider**; breaking changes ship as expand-and-contract (add → migrate → remove), never as a simultaneous rename.
 
 ## Table-driven tests with rstest
 
-`rstest` gives each case a name, so a failure points at the case rather than at a line number. [rstest](https://docs.rs/rstest/latest/rstest/)
+`rstest` gives each case a name and reusable fixtures, so a failure points at the case rather than at a loop line. [rstest](https://docs.rs/rstest/latest/rstest/)
 
 ```rust
 use rstest::rstest;
-/// A validated email address.
-pub fn is_valid_email(input: &str) -> bool {
-    input.split_once('@').is_some_and(|(l, d)| !l.is_empty() && d.contains('.'))
-}
 
 #[rstest]
 #[case("valid@email.com", true)]
@@ -66,135 +192,187 @@ fn validates_email(#[case] input: &str, #[case] expected: bool) {
 }
 ```
 
-## Mocking with mockall
+## Snapshot and compile-fail UI tests: insta and trybuild
 
-`mockall` generates the mock from the trait, so the mock cannot drift from the trait's signature; `#[automock]` on the trait is what generates `MockStore`. Mock the trait you own, not the one you call: `#[automock]` on your own trait keeps the production code free of test-only attributes. A trait whose methods carry a `where` clause needs the `mock!` macro instead. [mockall](https://docs.rs/mockall/latest/mockall/)
+- **[`insta`](https://insta.rs/):** structural snapshots for JSON/TOML payloads, rendered diagnostics, and proc-macro expansions (`assert_json_snapshot!` with redactions for timestamps/UUIDs). Review with `cargo insta review`, commit the `.snap` files so drift is a reviewable diff. Prefer JSON snapshots over string compare — key order and formatting stop mattering.
+- **[`trybuild`](https://docs.rs/trybuild/latest/trybuild/):** compiles `.rs` fixtures and verifies the exact compiler error output (`.stderr`) — essential for proc-macro diagnostics, sealed traits, and typestate invariants that *must* fail to compile.
 
-```rust
-use mockall::{automock, predicate::*};
-#[automock]
-pub trait Store {
-    fn get(&self, key: &str) -> Option<String>;
-}
-#[test]
-fn returns_the_stored_value() {
-    let mut mock = MockStore::new();
-    mock.expect_get().with(eq("key")).returning(|_| Some("v".into()));
-    assert_eq!(mock.get("key"), Some("v".into()));
-}
-```
+## Mocking: sans-IO test-util vs mockall
+
+Prefer **sans-IO / feature-gated `test-util` doubles** before adding `mockall` (`M-MOCKABLE-SYSCALLS`, `M-TEST-UTIL`): `[MSRG]`
+
+1. **Sans-IO & internal enum dispatch:** isolate OS/network/clock/RNG behind a private enum (`Native` vs `#[cfg(feature = "test-util")] Mocked(MockCtrl)`), expose `Library::new_mocked() -> (Self, MockCtrl)` behind `test-util`, so production binaries cannot invoke fakes.
+2. **Real doubles first:** an in-memory repository, `tokio::time::pause()`, a `tempfile::TempDir`, an in-process fake queue. A real double exercises real serialization and ordering; a mock asserts the calls you *guessed* the implementation makes — the most common way suites calcify around a design.
+3. **Trait mocking with [`mockall`](https://docs.rs/mockall/latest/mockall/):** only for a trait port you own where no real double is practical. Gate `#[cfg_attr(test, mockall::automock)]` on the trait so mocks track the signature and compile out of release; traits with `where` clauses need `mock!`.
+
+Never mock a type you do not own, and never mock the unit under test.
 
 ## Async tests
 
-`#[tokio::test]` builds a runtime for the test. It needs `macros` and `rt`; `flavor = "multi_thread"` also needs `rt-multi-thread`; `start_paused = true` needs `test-util` and makes time deterministic — the clock does not advance on its own, so a test can assert on a timeout without sleeping. A timeout assertion tests the timeout, not the operation: assert `result.is_err()` rather than asserting on the value inside the `Ok`. [tokio](https://docs.rs/tokio/latest/tokio/)
+`#[tokio::test]` builds a runtime per test (`macros` + `rt`; add `rt-multi-thread` for `flavor = "multi_thread"`). Pass `start_paused = true` (requires `test-util`) to make Tokio's clock **deterministic**: `sleep` and `timeout` advance instantly, eliminating flaky timing tests. [tokio](https://docs.rs/tokio/latest/tokio/)
 
 ```rust
-#[tokio::test]
-async fn times_out() {
+#[tokio::test(start_paused = true)]
+async fn times_out_deterministically() {
     let pending = std::future::pending::<()>();
-    let result = tokio::time::timeout(std::time::Duration::from_millis(50), pending).await;
-    assert!(result.is_err(), "the operation should not have finished");
+    assert!(tokio::time::timeout(std::time::Duration::from_secs(30), pending).await.is_err());
 }
 ```
 
+Also test **cancellation**: drop the future mid-flight and assert no half-written state; assert `Send` on public futures with a `const fn assert_send::<F>()` bound (see [async-and-concurrency.md](async-and-concurrency.md#cancel-safety-cancel-correctness-and-select)).
+
 ## Property-based tests with proptest
 
-A property test generates many inputs and checks an invariant. **The oracle must assert only what the implementation guarantees.** This bites when the sort key is coarser than the element: sorting by key means elements the comparator calls "equal" can still differ, and an unstable sort is free to reorder them. An oracle that applies the *stable* `sort_by` and compares whole elements imposes a tie-break order the implementation never promised — and below roughly twenty elements the unstable sort happens to behave like a stable one, so the failure also looks intermittent. [proptest](https://docs.rs/proptest/latest/proptest/)
+A property test generates many inputs and shrinks failures to minimal counterexamples. **The oracle must assert only what the implementation guarantees** — e.g. compare projected sort keys rather than whole elements when the sort is unstable. [proptest](https://docs.rs/proptest/latest/proptest/)
 
 ```rust
-/// A work item ordered by priority only: ties are **unspecified**.
-pub fn sort_by_priority(mut items: Vec<(u8, String)>) -> Vec<(u8, String)> {
-    items.sort_unstable_by_key(|i| std::cmp::Reverse(i.0));
-    items
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use proptest::prelude::*;
-    proptest! {
-        #[test]
-        fn priorities_are_descending(items in prop::collection::vec((0u8..4u8, "[a-c]{3}"), 0..64)) {
-            let keys = |v: &[(u8, String)]| v.iter().map(|(p, _)| *p).collect::<Vec<_>>();
-            let mut expected = keys(&items);
-            expected.sort_unstable_by_key(|p| std::cmp::Reverse(*p));
-            // Compare the projected keys — the only guarantee — not whole elements.
-            prop_assert_eq!(keys(&sort_by_priority(items)), expected);
-        }
+proptest! {
+    #[test]
+    fn roundtrips_wire_format(msg in any::<Message>()) {
+        prop_assert_eq!(decode(&encode(&msg))?, msg);
     }
 }
 ```
 
-**`?` and `unwrap()` differ only in who writes the message.** `proptest` catches the panic with `catch_unwind` and turns it into `TestCaseError::Fail`, so the run still shrinks the input and reports the minimal failing case. `?` produces proptest's failure text, which carries the shrunk input; `unwrap()` produces your own panic text. `prop_assert_eq!` reports the mismatching values, `prop_assert!` checks a boolean, and `prop_assume!` rejects an input as out of scope instead of failing.
+Use `prop_assert*!` for shrunk diagnostics and `prop_assume!` to drop out-of-domain inputs. Raise `PROPTEST_CASES` in the nightly tier (e.g. `PROPTEST_CASES=100000`) and keep it small in PRs; persist the regression file so found counterexamples stay found. For stateful protocols use `proptest-state-machine` against a simple reference model.
+
+## Fuzzing boundaries with cargo-fuzz
+
+Fuzzing is the highest-leverage test for code that turns **untrusted bytes into typed values**: it finds panics, index errors, quadratic blowups, and UB no property test reaches. Point a target at every parser, decoder, deserializer, protocol frame, and `unsafe` boundary. [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+
+```bash
+cargo install cargo-fuzz --locked
+cargo +nightly fuzz run parse_target -- -max_total_time=300
+```
+
+- Use [`arbitrary`](https://docs.rs/arbitrary/latest/arbitrary/) to derive structured inputs so the fuzzer reaches deeper states than random byte mutation.
+- **Commit the corpus:** it makes crashes reproducible and turns each fixed crash into a regression case.
+- **Time-box in CI**, run a long campaign weekly, and gate merges on any *new* crash — not on coverage.
+- Run targets under Miri or ASan periodically to catch UB that does not panic.
+- [`bolero`](https://github.com/camshaft/bolero) unifies proptest/arbitrary/libFuzzer backends — reach for it only when you need more than one backend.
+
+## Mutation testing with cargo-mutants
+
+Coverage proves code *ran*, not that a test would *fail* if behaviour broke. [`cargo-mutants`](https://mutants.rs/) flips conditions, returns defaults, and deletes statements, then reruns the suite:
+
+```bash
+cargo mutants --in-diff git.diff --test-tool nextest
+```
+
+Treat survivors as a to-do list, not a score: a survivor on a real branch is a missing assertion; a survivor in generated code or an unreachable defensive arm is a documented exclusion. Run `--in-diff` on PRs for critical crates and a full report weekly; never gate a PR on a global mutation percentage.
+
+## Concurrency model checking with loom
+
+For lock-free structures and subtle shared state, [`loom`](https://docs.rs/loom/latest/loom/) exhaustively explores interleavings and weak memory reorderings under a `cfg(loom)` gate:
+
+```bash
+RUSTFLAGS="--cfg loom" cargo test --release --test loom_tests
+```
+
+Keep the models tiny (few threads, few operations) — the state space explodes — and run them in the nightly tier.
+
+## Deterministic simulation and fault injection
+
+Resilience code (retries, timeouts, circuit breakers, backoff, rollback, consensus) is the least exercised in testing and the most exercised in an incident. Prove the paths *fire*, escalating through three tools:
+
+**1. Deterministic simulation with [`turmoil`](https://docs.rs/turmoil/latest/turmoil/).** Simulated hosts and a network with configurable latency, loss, and partitions; a fixed seed reproduces a failure exactly, and a test runs in milliseconds instead of a container orchestration.
+
+```rust
+let mut sim = turmoil::Builder::new().simulation_seed(42).build();
+sim.host("db", || async { Ok(()) });
+sim.client("api", async { /* assert retry, backoff, convergence after heal */ Ok(()) });
+sim.run()?;
+```
+
+**2. Fail points with [`fail`](https://crates.io/crates/fail).** Named sites compile in behind a `failpoints` feature and are driven per test:
+
+```rust
+fail::cfg("storage_write_error", "return").unwrap();
+assert!(store.put("k", b"v").unwrap_err().is_retryable());
+```
+
+Use them to prove rollback, retry classification, partial-write recovery, and fail-closed behaviour without waiting for a real disk to break.
+
+**3. Network faults with [Toxiproxy](https://github.com/Shopify/toxiproxy)** for seams simulation cannot reach (real TCP, real driver, real TLS). Point the service at the proxy, then attach toxics: latency, bandwidth, timeout, `reset_peer`, or `enabled = false` (listener refuses — the cleanest "dependency is down").
+
+Assertions must be **behavioural, not incidental**: the request returns `503` within the configured deadline, upstream attempts stay within the retry budget, the circuit opens and recovers once the toxic is removed, and the pool evicts dead connections. A test that only asserts "we handled the error" proves nothing about the timeout.
+
+**4. Chaos in staging** ([Chaos Mesh](https://chaos-mesh.org/), [xk6-disruptor](https://grafana.com/docs/k6/latest/testing-guides/injecting-faults-with-xk6-disruptor)) for pod kills, node drains, DNS failures, and multi-service partitions — a scheduled game day with a written hypothesis ("killing one replica costs < 1% error rate") and a recorded result.
+
+## Load, stress and soak testing
+
+Benchmarks answer "is this function slower?"; load and soak testing answer "does this service hold its SLO?". Writing a `criterion` bench does **not** cover throughput or leaks. `[PERF]`
+
+| Test | Question | Tool | Duration |
+|---|---|---|---|
+| **Microbenchmark** | Did the hot function regress? | `divan`, `criterion`, `gungraun` | milliseconds |
+| **Load** | Does it meet p99/throughput at expected concurrency? | [`oha`](https://github.com/hatoo/oha), [`goose`](https://www.goose.rs/), `wrk`, `hey`, `k6` | minutes |
+| **Stress** | Where does it break, and does it fail *safely*? | Same, above the ceiling | minutes |
+| **Spike** | Does it recover from 0→N instantly? | `k6` ramping, `oha` burst | seconds–minutes |
+| **Soak** | Does it leak or degrade over hours? | Long-running `goose`/`k6` + metric snapshots | hours |
+
+- **`oha`** for one endpoint: p50/p95/p99, TUI, `--json` for CI thresholds. **`goose`** when load must follow a user journey (login → browse → checkout) or run distributed (`Gaggle`). **`k6`** when the SLO thresholds should be code (`thresholds: { http_req_duration: ['p(99)<250'] }`), failing the run automatically.
+- **Always measure a deployed target** with production-like topology and pool sizes — not `cargo test --release` in-process, which skips the kernel, the proxy, and connection pooling.
+- **Soak assertions are trends, not absolutes:** RSS at hour 4 vs hour 1, open FDs (`/proc/<pid>/fd | wc -l`), thread count, pool saturation, p99 drift per 15-minute window. A monotonic rise is the finding; one high reading is noise.
+- **Include a saturation run** that hits the admission limit and asserts `503` + `Retry-After` rather than a timeout storm — the only place that requirement is observable.
+- Record SHA, environment shape, and tool version with every result; a number without them is not comparable.
 
 ## Feature-flag matrix testing
 
-Features are additive, so a crate that compiles with its default features may still fail with `--no-default-features`, or with a single optional dependency enabled. `--all-features` does not find that: it enables everything at once and hides the combination that breaks. `cargo hack` builds the combinations instead. [cargo-hack](https://github.com/taiki-e/cargo-hack)
+`--all-features` hides broken combinations. Verify with [`cargo-hack`](https://github.com/taiki-e/cargo-hack):
+
+**Which gate gets `--all-features`:** lint and doc gates do (they must see every `cfg` branch); test execution, coverage and MSRV checks run `--workspace` and leave combination coverage to `cargo hack`. A feature set that cannot coexist is a design bug under the additive-features rule, not a CI problem.
 
 ```bash
-cargo install cargo-hack --locked
 cargo hack check --each-feature --no-dev-deps
 cargo hack check --feature-powerset --no-dev-deps
 ```
 
-`--each-feature` builds the package once per feature, each time with that feature alone plus the default set; `--feature-powerset` builds every combination, including the bare `--no-default-features` build and the default build. `--no-dev-deps` avoids a Cargo issue with dev-dependencies in the matrix, and a crate with an optional dependency needs that dependency's absence to be a supported configuration.
+Target, MSRV, and middleware-version matrices belong to the release pipeline — see [deployment.md](deployment.md#compatibility-matrix).
 
-## Benchmarks with criterion
+## Benchmarks: divan, criterion and gungraun
 
-Benchmark the code as it is used, including the setup a caller would pay. `b.iter` runs the closure many times and reports the distribution; `b.iter_batched` separates setup from the measured call. [criterion](https://docs.rs/criterion/latest/criterion/)
+| Tool | Measures | Best for |
+|---|---|---|
+| [`divan`](https://github.com/nvzqz/divan) | Wall time + optional allocation counts (`AllocProfiler`) | Fast local micro-benchmarks across generic types and input sizes |
+| [`criterion`](https://docs.rs/criterion/latest/criterion/) | Statistical distributions + HTML reports | Detailed local latency regression tracking (`b.iter_batched` isolates setup) |
+| [`gungraun`](https://gungraun.github.io/gungraun/) *(successor to `iai-callgrind`)* | Valgrind instruction counts, cache misses, DHAT heap stats | **Noiseless CI regression gates**, immune to shared-runner jitter |
+
+Wrap inputs/outputs in `std::hint::black_box` so LLVM cannot fold the work away, and assert heap ceilings with `dhat-rs` (see [performance-and-memory.md](performance-and-memory.md#measure-before-optimizing)). `[PERF]`
+
+## Doc tests, coverage and Miri
+
+- **Doc tests** (`cargo test --doc --locked`) keep examples valid against the real public API — the only tests that show the API to a reader. Prefix setup lines with `# ` to hide boilerplate while still executing it. `[STYLE]`
+- **Coverage** (`cargo-llvm-cov`, after `rustup component add llvm-tools`) finds untested error and edge branches; never treat it as a target. Prefer mutation results when the two disagree. `cargo llvm-cov nextest --locked --workspace --lcov --output-path lcov.info`
+- **Miri / sanitizers:** `MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly miri test` on every `unsafe` module; ASan/TSan for FFI. Full commands in [unsafe-and-ffi.md](unsafe-and-ffi.md#verifying-unsafe-code-miri-sanitizers-and-kani).
+
+## Regression and smoke testing
+
+**Smoke (deploy gate).** The shortest path proving a deployed artifact can serve traffic — run it before shifting traffic:
+
+- the binary starts and reports its version;
+- `/livez` returns `200`; `/readyz` returns `200` only once dependencies are reachable;
+- one authenticated read and one write against a scratch record;
+- one round-trip per critical dependency (DB, cache, queue);
+- one log line, one metric, and one trace exported from that request.
+
+Keep it under a minute, assert behaviour (not log text), and make it the first canary gate (see [deployment.md](deployment.md#smoke-tests-canary-and-rollback)).
+
+**Regression (bug pin).** Every fixed bug ships with a test that failed before the fix and names the issue:
 
 ```rust
-use criterion::{criterion_group, criterion_main, Criterion};
-pub fn sort_benchmark(c: &mut Criterion) {
-    let data: Vec<i32> = (0..1000).collect();
-    c.bench_function("sort 1000", |b| b.iter(|| data.clone().sort_unstable()));
-}
-criterion_group!(benches, sort_benchmark);
-criterion_main!(benches);
+#[test]
+fn regression_issue_1234_rejects_expired_token() { /* expired at exactly the boundary */ }
 ```
 
-## Doc tests
+Never delete one without a linked replacement; keep them in their normal tier, not a graveyard module; when a regression test becomes redundant with a property test, delete the weaker one deliberately.
 
-Doc tests run under `cargo test`, so an example that does not compile fails the build. They are the only tests that show the public API to a reader. A `#`-prefixed line is hidden from the rendered documentation but still compiled and run.
+**Flaky policy.** A flaky test is a defect in the harness or the code's determinism. Quarantine it with a tracked issue and an owner, fix it within the sprint, and never let retries be the answer — a suite that needs two retries to go green has stopped being a gate.
 
-````rust
-/// Adds one to a number.
-/// ```
-/// assert_eq!(add_one(2), 3);
-/// ```
-pub fn add_one(x: i32) -> i32 { x + 1 }
-````
+## Acceptance, UAT and the process blind spots
 
-## Coverage with cargo-llvm-cov
+No suite converts into business correctness:
 
-`cargo-llvm-cov` uses the same LLVM instrumentation as the compiler, so the numbers match `cargo test` exactly, and it is considerably faster than `cargo-tarpaulin`. `--summary-only` narrows the export to per-file summary data, and it only takes effect together with `--json`, `--lcov`, `--cobertura` or `--codecov` — on its own it is a no-op, because the text output is already a summary. For a terminal summary use `--text`. `--ignore-filename-regex` **skips** the matching files — it is not a changed-files filter. The `llvm-tools` component was renamed from `llvm-tools-preview` in rustup 1.27.0. Coverage is a way to find untested branches, not a target to hit; a percentage with no threshold is noise. [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)
-
-```bash
-cargo install cargo-llvm-cov && rustup component add llvm-tools
-cargo llvm-cov --text
-cargo llvm-cov --lib --ignore-filename-regex 'src/main.rs|tests/'
-```
-
-## Finding undefined behaviour with Miri
-
-`cargo miri test` interprets the test suite and detects undefined behaviour that the optimiser would otherwise silently accept: out-of-bounds access, invalid `unsafe` code, leaking a `Box`, misaligned references. It is orders of magnitude slower than a normal test run, so it belongs on the unsafe modules, not in the default gate. [miri](https://github.com/rust-lang/miri)
-
-```bash
-rustup +nightly component add miri && cargo +nightly miri test
-```
-
-## Fuzzing boundaries with cargo-fuzz
-
-A fuzzer feeds generated input to a target and keeps whatever crashes it. Point it at the parser, the decoder and the `unsafe` boundary — the code that turns bytes into values. The corpus is worth keeping: it makes a crash reproducible and each new crash a regression test. [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
-
-```bash
-cargo install cargo-fuzz && cargo +nightly fuzz run parse_target
-```
-
-## Profiling hot paths
-
-Measure before optimising. `cargo flamegraph` renders a call-graph flame chart from a `perf` recording; `perf record` produces the raw profile. Both need debug symbols in the profiled build, so profile a release build with `debug = true` under `[profile.release]`. For async code, `tokio-console` shows the runtime's internal state — task counts, wake-up latencies, resource polls — which a sampling profiler alone cannot show. `[PERF]` [flamegraph](https://github.com/flamegraph-rs/flamegraph) · [tokio-console](https://github.com/tokio-rs/console)
-
-```bash
-cargo install flamegraph && cargo flamegraph --release --bin myapp -- --serve
-```
+- **Acceptance / UAT:** the product owner signs off on staging against written, quoted criteria (not "looks fine"). Automate the setup and data so the session is repeatable and record the sign-off with the release.
+- **Data-migration verification:** run the forward migration against a production-sized snapshot and assert query plans, lock time, and row counts — a migration only ever run on an empty database is untested.
+- **Compatibility, observability, rollback:** the remaining three gaps are defined where they belong — [deployment.md](deployment.md#compatibility-matrix), [services-and-observability.md](services-and-observability.md#slos-alerts-and-observability-acceptance), [deployment.md](deployment.md#smoke-tests-canary-and-rollback).
