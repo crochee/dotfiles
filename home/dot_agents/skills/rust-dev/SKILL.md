@@ -3,7 +3,7 @@ name: rust-dev
 description: "Produces idiomatic, sound Rust that survives review and scales. Use when writing or reviewing Rust; taming Cargo workspaces and compile times; fixing clippy or borrow/lifetime/type errors; building async/Tokio, axum/tonic or SQLx services; profiling memory; auditing unsafe/FFI; designing a test strategy (unit/integration/contract/fuzz/load/chaos) or replaying an LLM integration; or shipping with a compat matrix, smoke gate, canary and rollback. Not for shell/YAML-only CI, non-Rust toolchains, CRD/reconcile semantics (k8s-operator), or code-free conceptual questions. 中文：写/审 Rust、Cargo/编译优化、借用/类型、async/并发、服务/SQLx、性能/内存、安全、unsafe/FFI、测试策略、发布门禁。"
 license: MIT
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
 ---
 
 # Rust Development
@@ -155,6 +155,7 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 - [ ] Any `unsafe` crate passes `MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly miri test` (or ASan/TSan for FFI). `[NOM]`
 - [ ] `cargo audit` and `cargo deny check` pass; published libraries pass `cargo semver-checks`. `[SEC]` `[DENY]`
 - [ ] Every changed risk names its owning layer; parser/codec boundaries have a `proptest` or fuzz target, cross-team boundaries a verified contract, and no slow tier was smuggled into the PR gate. `[PACT]` `[PERF]`
+- [ ] An LLM integration replays a committed fixture offline, with the provider host unreachable, and asserts the schema plus the business invariants; never the prose. `[LLM]`
 - [ ] For a release: compatibility matrix green, smoke gate passed on the canary, traffic shifted behind SLO gates, previous image pinned, rollback drilled, and paging alerts verified by fault injection. `[SRE]`
 
 ## Sources
@@ -179,3 +180,4 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 | `[PACT]` | Pact docs (Rust consumer & verifier) — https://docs.pact.io/implementation_guides/rust |
 | `[SRE]` | Google SRE Workbook: SLOs, error budgets, alerting on burn rate — https://sre.google/workbook/alerting-on-slos/ |
 | `[ASVS]` | OWASP Application Security Verification Standard — https://owasp.org/www-project-application-security-verification-standard/ |
+| `[LLM]` | `llmposter` (OpenAI/Anthropic/Gemini stubs, SSE, failure injection) — https://docs.rs/llmposter · `wiremock` — https://docs.rs/wiremock |

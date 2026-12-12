@@ -3,7 +3,7 @@ name: python-dev
 description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers, LLM replay or mutation testing; building a FastAPI/Django/SQLAlchemy service or a pydantic boundary; shipping a uv library or container; or diagnosing type, asyncio, data, performance or security problems. Not for other toolchains or HTTP contract design (api-design). 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、SQLAlchemy、uv 打包。"
 license: MIT
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 compatibility: "Examples require Python 3.15; the rules follow the project's `requires-python`."
 ---
 
@@ -24,7 +24,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 ## Workflow
 
 1. **Read the project:** `requires-python`, backend, layout, the gates CI runs. *Exit:* you can name the
-   package, the floor, and every gate command. → [shipping.md](references/shipping.md)
+   package, floor, and gate commands. → [shipping.md](references/shipping.md)
 2. **Install the type gate before the first test:** ruff, one type checker, blocking in CI, a
    non-increasing baseline. *Exit:* the gate fails on a deliberate error and the baseline is recorded.
    → [static-analysis-and-types.md](references/static-analysis-and-types.md)
@@ -37,8 +37,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
    → [async-and-concurrency.md](references/async-and-concurrency.md)
 6. **Write the failing test at the owning layer** — unit, property or integration, not the top.
    *Exit:* the new test fails on old code; quote that failure. → [testing.md](references/testing.md)
-7. **Implement, standard library first,** justifying each dependency (Guardrail 8). *Exit:* each import
-   is justified. → [patterns.md](references/patterns.md)
+7. **Implement, standard library first,** justifying each dependency (Guardrail 8). → [patterns.md](references/patterns.md)
 8. **Ship:** `pyproject.toml`, lock, build, image, rollout. *Exit:* every Verification command exits 0.
    → [shipping.md](references/shipping.md)
 
@@ -82,7 +81,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
    at the composition root. `[12F]`
 8. Dependency admission: stdlib first; an application uses `>=x,<y` and commits `uv.lock`; a published
    library declares a lower bound only and tracks latest in CI. `[PEP621]`
-9. Every new test fails when the implementation is reverted; an invariant gets a property test; the core
+9. Every new test fails on reverted code; an invariant gets a property test; the core
    modules get a mutation budget. Coverage alone is not evidence. `[MUT]`
 10. Containers: non-root, never `latest`, base minor = the newest supported (the checker targets the
     floor), `PYTHONUNBUFFERED=1`, no runtime toolchain. `[UV]`
@@ -131,6 +130,8 @@ uv run pytest -q -m "not integration and not e2e and not probe"
 uv build
 python3 scripts/check.py
 ```
+
+- [ ] An LLM path replays a fixture offline and asserts schema plus business invariants, never prose.
 
 ## Sources
 

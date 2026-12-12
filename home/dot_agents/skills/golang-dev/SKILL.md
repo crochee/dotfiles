@@ -3,7 +3,7 @@ name: golang-dev
 description: "Produces Go that survives review and scale: documented APIs, branchable errors, leak-free concurrency, hardened services, fast hot paths, and gates that catch what the compiler cannot. Use when writing or reviewing Go; laying out modules and packages; debugging goroutines, races or leaks with pprof; building HTTP/gRPC/SQL services (chi, gin, connect, sqlc); writing table-driven, fuzz or LLM replay tests; or wiring CI and release images. Not for shell or CI work with no Go source, another language's toolchain, CRD/reconcile semantics (k8s-operator), or a Go toolchain upgrade. 中文：写/审 Go、模块设计、并发与竞态、HTTP/gRPC/SQL 服务、测试与 fuzz、性能与 GC、安全、CI 与发布。"
 license: MIT
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Go Development
@@ -154,6 +154,7 @@ Every change:
 - [ ] Parser or decoder boundaries have a fuzz target whose seed corpus is committed.
 - [ ] `go mod tidy -diff` is empty; no new dependency without a stated reason.
 - [ ] `govulncheck ./...` reports no reachable vulnerability.
+- [ ] An LLM integration replays a committed tape offline, with the provider host unreachable, and asserts the schema plus the business invariants; never the prose. `[LLM]`
 - [ ] Every new `unsafe` conversion states its invariant and passes `go test -race` (checkptr) — or the change adds none.
 
 Before a release:
@@ -189,3 +190,4 @@ Before a release:
 | `[PGO]` | Profile-guided optimization — https://go.dev/doc/pgo |
 | `[BLOG]` | The Go Blog — https://go.dev/blog/ |
 | `[SLSA]` | SLSA supply-chain levels — https://slsa.dev/ |
+| `[LLM]` | `httptape` (HTTP/SSE record-replay) — https://httptape.dev · `mockllm` (OpenAI/Anthropic wire formats) — https://github.com/kagent-dev/mockllm |
