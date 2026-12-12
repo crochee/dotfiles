@@ -1,159 +1,276 @@
-**Load this reference when:** choosing a test layer, scaffolding envtest or kind, writing the reconcile table test, or building the upgrade test.
+**Load this reference when:** choosing a test layer for an operator, scaffolding envtest or kind, writing reconcile table tests, building upgrade or RBAC verification, or proving that drift repair works.
 
-# Testing
+## Contents
 
-Three layers, chosen by what they can prove. A test that asserts the wrong layer's property is worse than no test: it passes while the API server rejects every write.
+- [The pyramid is inverted](#the-pyramid-is-inverted)
+- [The decision table: risk to layer](#the-decision-table-risk-to-layer)
+- [Unit tests and the fake client](#unit-tests-and-the-fake-client)
+- [envtest: the default integration layer](#envtest-the-default-integration-layer)
+- [Reconcile test shapes](#reconcile-test-shapes)
+- [kind: the E2E floor](#kind-the-e2e-floor)
+- [Chaos: proving drift repair](#chaos-proving-drift-repair)
+- [Fuzzing: CRD parsing and webhooks](#fuzzing-crd-parsing-and-webhooks)
+- [Scale and reconcile performance](#scale-and-reconcile-performance)
+- [Upgrade testing](#upgrade-testing)
+- [RBAC verification](#rbac-verification)
+- [Finalizer storms](#finalizer-storms)
+- [CI tiers: what runs when](#ci-tiers-what-runs-when)
+- [Command reference](#command-reference)
 
-|Layer |Runs |Proves |Cannot prove |
+## The pyramid is inverted
+
+A generic Go project puts most tests in fast unit tests. An operator cannot: its correctness depends on **API server semantics** — defaulting, pruning, CEL, immutability, `generation`, `resourceVersion` conflicts, admission, finalizer blocking — none of which a fake client implements. So the weight moves:
+
+> **fake client for decisions, envtest for contracts, kind for reality, chaos for the core promise.**
+
+The unit layer stays small on purpose. Every assertion that depends on what the API server does belongs one layer up, where the API server actually runs. A test on the wrong layer is worse than no test: it is green while the cluster rejects every write.
+
+## The decision table: risk to layer
+
+| Risk | Owning layer | Tool | Why this layer |
 |---|---|---|---|
-|Unit with a fake client |in-process |branching, idempotency, requeue decisions, error paths |defaulting, CEL, pruning, conversion, RBAC, subresource semantics |
-|envtest |real `kube-apiserver` + `etcd` |schema, defaults, CEL, immutability, conversion, status subresource, `generation` |anything a controller does — there is no controller-manager, scheduler, kubelet or garbage collector |
-|kind |real cluster |the real image, watches, owner-reference cascade, finalizers against a real GC, upgrades |nothing about your code's internals — failures here are slow to localise |
+| Branching, name derivation, diff computation, error mapping | Unit | `testing` + fake client | Pure decisions; no API semantics involved |
+| Idempotency (second pass writes zero) | Unit **and** envtest | write-counting interceptor; envtest `resourceVersion` diff | The unit version is fast; the envtest version catches "it only looked idempotent" |
+| Defaults, pruning, CEL, immutability, required fields | envtest | real apiserver | The fake client does none of it |
+| Status subresource, `generation` bumps | envtest | real apiserver | Same |
+| Finalizer blocking, `deletionTimestamp` | envtest | real apiserver | The API server enforces it; GC does not run |
+| Conversion between served versions | envtest | apiserver + webhook host | Round-trip must go through the real conversion path |
+| Cache/index/watch wiring | envtest | manager against envtest | Index registration and mapping functions fail only when wired |
+| Owner-reference cascade deletion | kind | real GC | envtest has no garbage collector |
+| Workload actually starts (image, probes, scheduling) | kind | real kubelet | Nothing below kind runs a pod |
+| RBAC the ServiceAccount actually has | kind | `SubjectAccessReview` / `kubectl auth can-i` | envtest does not authorize by default |
+| Upgrade from the previous release | kind | previous manifest + new image | Storage versions and rollout only exist in a real cluster |
+| Drift repair after tampering | chaos | `operator-chaos` | Only this asks "does it converge back" |
+| Webhook request parsing, CRD decoding | fuzz | `go test -fuzz` | Adversarial input, cheap to run |
+| Scale behaviour (thousands of CRs) | perf | kind + a load generator | Queue latency and cache memory need a real cluster |
 
-## Unit tests with a fake client
+## Unit tests and the fake client
 
-The fake client implements `client.Client` in memory. It is the right tool for "does the function decide correctly", and the wrong tool for "is the API valid".
+The fake client implements `client.Client` in memory. Use it for "does the function decide correctly", never for "is the API valid".
 
 ```go
 c := fake.NewClientBuilder().
-    WithScheme(scheme).
-    WithObjects(cr, existingChild).
-    WithStatusSubresource(&v1alpha1.Thing{}).   // status writes then go through /status, as on a real cluster
-    WithIndex(&v1alpha1.Thing{}, ".spec.configRef", indexFn).
-    Build()
+	WithScheme(scheme).
+	WithObjects(cr, existingChild).
+	WithStatusSubresource(&v1alpha1.Thing{}). // status writes then go through /status
+	WithIndex(&v1alpha1.Thing{}, ".spec.configRef", indexFn).
+	Build()
+
 r := &ThingReconciler{Client: c, Scheme: scheme, Recorder: record.NewFakeRecorder(64)}
 ```
 
-- `WithStatusSubresource` is required for any CRD with a status subresource, otherwise test behaviour diverges from the cluster.
-- `WithIndex` mirrors the manager's field indexers; a test that lists without it fails at runtime with "no index with name".
-- `interceptor.Funcs` (from `pkg/client/interceptor`) injects failures — a `Conflict` on update, a `Forbidden`, a timeout — which is the only practical way to test retry loops.
-- The fake client does not default, prune, run CEL, convert, or increment `generation` the way the API server does. Anything that depends on those belongs in envtest.
+- **`WithStatusSubresource` is mandatory** for any CRD that has one; without it the fake accepts status writes the cluster would drop.
+- **`WithIndex` mirrors the manager's field indexers**; a list without it fails with "no index with name" — at runtime, only in the test.
+- **`interceptor.Funcs`** injects `Conflict`, `Forbidden`, timeouts and write counting — the only practical way to test the retry loop and the "zero writes on the second pass" property.
+- **What it does not do:** defaulting, pruning, CEL, conversion, `generation` bumps, admission webhooks, garbage collection, RBAC. Anything asserting those is a false test — move it to envtest.
 
-## envtest
+## envtest: the default integration layer
 
-envtest downloads the API server and etcd binaries; it does not need a cluster.
+`envtest` starts a real `kube-apiserver` and `etcd` (no kubelet, no controller-manager) and installs your CRDs from disk. Startup is roughly seconds, not minutes, and no Docker is needed — which is why it is the default layer, not an optional one.
 
 ```console
 go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
-setup-envtest use 1.31.x -p path          # prints the assets dir
-export KUBEBUILDER_ASSETS="$(setup-envtest use 1.31.x -p path)"
+setup-envtest use 1.37.x -p path          # pin a supported minor; prints the assets dir
+export KUBEBUILDER_ASSETS="$(setup-envtest use 1.37.x -p path)"
 go test ./... -count=1
-# kubebuilder scaffold equivalent, which also runs manifests/vet:
-make test
 ```
-
-The suite installs your CRDs from disk, so schema and CEL failures surface here:
 
 ```go
 testEnv := &envtest.Environment{
-    CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
-    ErrorIfCRDPathMissing: true,
+	CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+	ErrorIfCRDPathMissing: true,
 }
 cfg, err := testEnv.Start()
 ```
 
-With a conversion or validating webhook, envtest must host it: `WebhookInstallOptions` writes certs and rewrites the CRD's `caBundle` and `conversion.webhook.clientConfig`. Without that, applying a second served version fails at the first read.
+- **`ErrorIfCRDPathMissing`** turns a broken manifest path into a failure instead of a silently empty API.
+- **CRD install time is per suite, not per test**: start the environment once in `TestMain`, create a namespace per test, and clean up with `t.Cleanup`.
+- **Webhooks need hosting.** `WebhookInstallOptions` writes certs and rewrites the CRD's `caBundle` and `conversion.webhook.clientConfig`; without it, reading a second served version fails immediately.
+- **No RBAC evidence.** envtest does not apply your `config/rbac` manifests, and its client certificate authenticates as an admin, so permissions are bypassed rather than exercised. "It passed in envtest" says nothing about whether the ServiceAccount can do the job — that is a kind-cluster test (see [RBAC verification](#rbac-verification)).
+- **Pick one test dialect per repository.** Standard `testing` with a small poll helper, or Ginkgo/Gomega (kubebuilder's default). Both drive envtest; the shapes below use standard `testing`, and `Eventually` is Gomega — with plain `testing`, write the same loop with a deadline and an interval.
+- **No garbage collection.** Deleting the CR does not delete an owned child. A finalizer test must delete the child itself and assert the ordering; cascade deletion is a kind test.
 
-What envtest still does not do: run garbage collection. An owned child is **not** deleted when the CR goes away, so a test that depends on cascade deletion must delete the child itself. `deletionTimestamp` and finalizer blocking are real — the API server enforces those.
+What envtest proves that the fake cannot: the object you build is *accepted*, defaults are applied and persisted, CEL rejects what it should, a required field breaks old objects, a status write goes to the subresource, `generation` moves only on spec changes, and a finalizer blocks deletion.
 
-## Table-driven reconcile tests
+## Reconcile test shapes
 
-Shape the test around the reconcile contract, not around the code:
+Shape the test around the contract, not the code:
 
-```go
-for _, tc := range []struct{
-    name    string
-    objects []client.Object
-    req     ctrl.Request
-    want    []client.Object          // full expected child set
-    wantRes ctrl.Result
-    wantErr bool
-}{ ... } { ... }
-```
-
-Assertions worth making every time:
-
-- **Idempotency** — call `Reconcile` twice; the second call must return the same result and produce no writes. Count writes with an interceptor rather than diffing afterwards, because a needless write still returns the same end state.
-- **Requeue decision** — compare `ctrl.Result` exactly; a missing `RequeueAfter` where the design expects polling is invisible in the object graph.
-- **Deletion path** — set `deletionTimestamp` with the finalizer present and assert the external cleanup was requested and the finalizer is removed only once the cleanup reports done.
-- **Condition text** — assert `reason`, not prose; prose changes break tests for no reason.
-
-`Eventually`/`await_condition` semantics: use them only in envtest and kind tests, where a controller or the API server acts asynchronously. In a unit test, `Reconcile` is synchronous — an `Eventually` there hides a real ordering bug behind a timeout.
+| Property | Assertion |
+|---|---|
+| Converges | call once from empty, compare the full child set |
+| Idempotent | call twice from settled state, assert zero writes on the second call (interceptor count) |
+| Requeue policy | compare `ctrl.Result` exactly — a missing `RequeueAfter` is invisible in the object graph |
+| Deletion path | set `deletionTimestamp` with the finalizer present; assert cleanup requested, finalizer removed only after done |
+| Permanent failure | assert `Ready=False` with a stable `reason` and a `nil` error |
+| Transient failure | assert the returned error is the wrapped dependency error, not a string |
+| Condition text | assert `reason` and `status`, never prose |
 
 ```go
-Eventually(func(g Gomega) {
-    g.Expect(k8sClient.Get(ctx, key, child)).To(Succeed())
-    g.Expect(*child.Spec.Replicas).To(Equal(int32(3)))
-}, 10*time.Second, 250*time.Millisecond).Should(Succeed())
+for _, tc := range []struct {
+	name    string
+	objects []client.Object
+	req     ctrl.Request
+	want    []client.Object
+	wantRes ctrl.Result
+	wantErr bool
+}{ /* ... */ } { /* ... */ }
 ```
 
-Poll on a predicate with both a timeout and an interval; never `time.Sleep`.
+Use `Eventually` only where something asynchronous exists (envtest with a running manager, kind). In a unit test `Reconcile` is synchronous; an `Eventually` there hides an ordering bug behind a timeout. Poll with both a timeout and an interval — never `time.Sleep`.
 
-## kind e2e
+## kind: the E2E floor
 
-kind gives a real cluster on a real kernel with a real controller-manager and GC, which is where owner references, finalizers and watches actually get exercised.
+kind gives a real cluster: real garbage collector, real scheduler, real kubelet, real image pull.
 
 ```console
-kind create cluster --name e2e --image kindest/node:v1.31.0
+kind create cluster --name e2e --image kindest/node:v1.37.0
 docker build -t example/thing-operator:dev .
 kind load docker-image example/thing-operator:dev --name e2e
 kubectl apply -f config/crd/bases/example.com_things.yaml
-kubectl apply -k config/default                     # or: helm install
+kubectl apply -k config/default
 kubectl -n thing-system rollout status deploy/thing-controller --timeout=120s
 kubectl apply -f config/samples/example_v1alpha1_thing.yaml
 kubectl wait --for=condition=Ready thing/sample --timeout=120s
-kubectl get deployments -n default -l app.kubernetes.io/managed-by=thing-operator
 ```
 
-`kind load docker-image` matters: a locally built image is not in the registry the cluster pulls from, and a `latest` tag with `imagePullPolicy: Always` silently runs an old one.
+- **`kind load docker-image` matters.** A locally built image is not in the registry the cluster pulls from; a `latest` tag with `imagePullPolicy: Always` silently runs an old one.
+- **Keep a cluster alive for the dev loop** (`make kind-setup` once, `make kind-test` repeatedly) instead of creating one per run; recreate nightly from scratch so a dirty cluster cannot mask a first-install bug.
+- **Path-trigger the CI job.** A kind run costs minutes; trigger it on changes to `api/`, `internal/`/`controllers/`, `config/`, `Dockerfile`, `go.mod`, and the e2e tests themselves, and run the full suite nightly.
+- **Assert through the API, not the logs**: the child Deployment exists with the right image, a pod reaches `Ready`, deleting the CR removes the child (GC), and the CR's conditions end in the expected state.
 
-The upgrade test is the one people skip:
+## Chaos: proving drift repair
+
+Killing a pod proves the Deployment controller works, not your operator. The operator's core promise is *convergence after tampering*, and only fault injection aimed at the managed graph tests it.
+
+`operator-chaos` (OpenDataHub) injects operator-specific faults across five modes — **CLI** (experiments against a live cluster), **SDK/transport** (faults inside `client` calls), **controller** (injected into the manager's client), **fuzz** (Go's native fuzz engine over fault combinations, no cluster) — with ~20 failure types, including: `[OCHAOS]`
+
+| Failure type | What it tampers with | What it proves |
+|---|---|---|
+| `CRDMutation` | a field on a CR instance (drift), not the CRD schema | the controller reconciles the CR back or reports it |
+| `ConfigDrift` | a key in a managed ConfigMap/Secret | configuration drift is detected and repaired |
+| `FinalizerBlock` | adds a stuck finalizer | deletion handling and cleanup progress |
+| `OwnerRefOrphan` | removes `ownerReferences` from a child | re-adoption or explicit orphan policy |
+| `RBACRevoke` | removes permissions the controller relies on | the failure is surfaced, not silently retried forever |
+| `WebhookDisrupt` / `WebhookLatency` | breaks or slows admission | degraded operation and recovery |
+| `LeaderElectionDisrupt` | breaks the lease | failover without split-brain writes |
+| `ResourceDeletion` / `SecretDeletion` | deletes a managed child or its credentials | rebuild path and condition reporting |
+| `ClientFault` | errors, throttling, latency in API calls | backoff, rate limiting, partial-failure handling |
+
+A chaos experiment asserts the *whole graph*, not one object: after the fault clears, every managed child is restored, the CR returns to its previous condition, no duplicate children exist, and the reconcile rate settles back to baseline. Run the fuzz mode in CI (no cluster) and the CLI experiments nightly or before a release.
+
+**What it cannot tell you:** whether the desired state is the right one. Chaos proves repair, not design; the API review and the user-facing tests still decide that.
+
+## Fuzzing: CRD parsing and webhooks
+
+Two targets, both cheap and high-yield:
+
+- **CR decoding and defaulting logic** — malformed JSON/YAML, unknown fields, deeply nested maps, huge lists, unicode edge cases.
+- **Webhook request handling** — `AdmissionReview` payloads with missing `request`, bad `uid`, unexpected `kind`, oversized patches.
+
+```go
+func FuzzDecodeSpec(f *testing.F) {
+	f.Add([]byte(`{"replicas":3}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var spec v1alpha1.ThingSpec
+		if err := json.Unmarshal(data, &spec); err != nil {
+			return // rejection is one valid outcome, tested separately
+		}
+		_ = spec.Validate() // must not panic
+	})
+}
+```
+
+Corpus files under `testdata/fuzz/FuzzX/` replay under a plain `go test`, so a crash found once becomes a permanent regression case. Keep `-fuzztime` short in CI and longer nightly.
+
+## Scale and reconcile performance
+
+Operator performance is API interactions and queue behaviour, not a micro-benchmark of one function. Measure:
+
+- **Reconcile duration** per CR, and **API calls per reconcile** (interceptor counter) — both grow with the size of the desired graph.
+- **Queue latency** (`workqueue_depth`, `workqueue_latency` metrics) as CR count rises.
+- **Cache memory** with and without a label-selector cache and a `Transform` that strips `managedFields`.
+- **Convergence time** after a bulk change (all CRs updated at once): the retry/backoff policy decides whether this is smooth or a thundering herd.
+
+A scale test of hundreds of CRs in kind is cheap and finds the quadratic loop; thousands need a dedicated cluster. Published reports of large-scale clusters show reconcile throughput degrading non-linearly once watch caches and queue depth dominate — treat any such number as a hypothesis to measure on your own operator, not a specification.
+
+## Upgrade testing
+
+The test people skip: **the new controller must adopt objects created by the old one.**
 
 ```console
-# 1. install the previous CRD + controller, create a CR
-kubectl apply -f dist/v1alpha1/crd.yaml
-kubectl apply -f config/samples/example_v1alpha1_thing.yaml
-# 2. upgrade
+# 1. install the previous release, create a CR, let it converge
+kubectl apply -f dist/v1/crd.yaml
+kubectl apply -f config/samples/thing.yaml
+kubectl wait --for=condition=Ready thing/sample --timeout=120s
+# 2. upgrade: CRD, then image
 kubectl apply -f dist/v2/crd.yaml
 kubectl set image deploy/thing-controller manager=example/thing-operator:next -n thing-system
 kubectl rollout status deploy/thing-controller -n thing-system
-# 3. prove the object survived the storage version
+# 3. prove survival
 kubectl get crd things.example.com -o jsonpath='{.status.storedVersions}{"\n"}'
-kubectl get thing sample -o yaml | grep -E 'observedGeneration|status:'
-kind delete cluster --name e2e
+kubectl get thing sample -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
 ```
 
-If `storedVersions` still lists the old version and you intend to drop it, the migration step runs here, before the version is removed.
+- **`storedVersions` is an obligation.** If it still lists the old version, objects remain persisted there; dropping the version from `spec.versions` strands them. Run a rewrite pass or `StorageVersionMigration`, then confirm.
+- **Upgrade twice**: previous → new, and new → previous (the rollback must be possible, or written down as impossible and why).
+- **Leader election is part of the upgrade**: two old replicas plus two new ones during rollout must not both write the same children.
 
-## Rust / kube-rs
+## RBAC verification
 
-There is no envtest binding for kube-rs, so the layers collapse to unit tests with a mock `Api` (or a trait you define around the client) and a kind-based integration test.
+envtest does not enforce authorization, so a green envtest says nothing about permissions. Verify in kind (or with `kubectl auth can-i` against the real cluster):
 
 ```console
-cargo test
-cargo clippy --all-targets -- -D warnings
-kubectl apply -f config/crd/bases/example.com_things.yaml
-cargo run --bin controller &                 # or a container image loaded as above
-kubectl apply -f config/samples/thing.yaml
-kubectl wait --for=condition=Ready thing/sample --timeout=120s
+kubectl auth can-i --list --as=system:serviceaccount:thing-system:thing-controller
+kubectl create -f - <<'EOF'
+apiVersion: authorization.k8s.io/v1
+kind: SubjectAccessReview
+spec:
+  user: system:serviceaccount:thing-system:thing-controller
+  resourceAttributes: {verb: delete, group: apps, resource: deployments, namespace: default}
+EOF
 ```
 
-For assertions on the cluster, `kube::runtime::wait::await_condition` plus `tokio::time::timeout` gives the same predicate-and-deadline shape as `Eventually`:
+Assert both directions: everything the controller needs is allowed **and** the things it should not do are denied. A controller that can delete `PersistentVolumes` because a marker was copied from a sample is the most common finding.
 
-```rust
-let ready = kube::runtime::wait::await_condition(api.clone(), "sample", conditions::is_cr_ready());
-tokio::time::timeout(Duration::from_secs(120), ready).await??;
+## Finalizer storms
+
+Deleting a namespace or a whole app at once removes many CRs in parallel; the controller sees a burst of `deletionTimestamp` events, and cross-resource dependencies (a CR that waits for a child of another CR) can deadlock.
+
+Test it in kind:
+
+```console
+kubectl delete ns demo --wait=false
+kubectl get ns demo -o jsonpath='{.status.conditions}{"\n"}'   # must reach Terminating-cleared, not hang
+kubectl get things -A --no-headers | wc -l                      # must reach 0
 ```
 
-Mark cluster tests `#[ignore]` and run them behind an env var (`KUBE_INTEGRATION=1 cargo test -- --ignored`) so `cargo test` stays fast and hermetic.
+- **Ordered cleanup must not require a specific order.** If object A's finalizer waits for B's deletion while B waits for A's parent, both stay. Break the cycle with a declared dependency order or by making cleanup independent.
+- **Bound each cleanup attempt, not the deletion as a whole.** A per-call timeout stops a stuck external system from pinning a worker and lets the pass report `Ready=False, reason=CleanupBlocked`; an overall deletion deadline is a promise the API server cannot enforce (see [finalizers.md](finalizers.md#never-block-on-a-human)).
 
-If the CI has Docker but no kind, `kind` in CI is still the cheapest way to get real GC — an in-process fake cannot delete an owner-referenced child, so a finalizer test against a fake proves only that the code asked.
+## CI tiers: what runs when
 
-## Checklist
+| Tier | Runs | Budget | Rule |
+|---|---|---|---|
+| **Every PR** | `go vet`, `golangci-lint`, unit + fake client, **envtest**, CRD regeneration diff, `govulncheck`, short fuzz (30 s/target) | < 10 min | No Docker, no real cluster |
+| **Path-triggered / merge** | **kind E2E** (only when `api/`, controllers, `config/`, `Dockerfile`, `go.mod` change), `operator-chaos` fuzz mode (no cluster), conversion round-trip | < 30 min | Path filters in the workflow, not a wish |
+| **Nightly / pre-release** | full kind E2E, `operator-chaos` CLI experiments on a real cluster, scale run, upgrade-from-previous, RBAC assertions, finalizer storm | overnight | Every result is an artifact the release cites |
 
-- A unit test asserts that a second reconcile performs zero writes.
-- envtest installs the CRDs from disk with `ErrorIfCRDPathMissing`, so a broken schema fails the suite.
-- Defaults, CEL and conversion are tested in envtest, never asserted against the fake client.
-- The kind test builds and loads the image, then waits on a condition rather than sleeping.
-- The upgrade test starts on the previous CRD version and checks `status.storedVersions` after the rollout.
-- Every layer has a sentence naming what it cannot prove, next to its output.
+`-race` on the controller tests is worth the cost: reconcile goroutines share the cache, and the race detector is the only thing that sees a mutation escaping a `DeepCopy`.
+
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `make manifests generate` | regenerate CRDs and DeepCopy; a diff means the tree was stale |
+| `KUBEBUILDER_ASSETS=... go test ./... -count=1` | envtest suite |
+| `setup-envtest use -p path` | print the assets dir for the pinned Kubernetes version |
+| `go test -run TestReconcile -v ./internal/controller/` | one suite, verbose |
+| `go test -race ./internal/...` | cache and goroutine races |
+| `go test -fuzz=FuzzDecodeSpec -fuzztime=30s ./api/...` | one fuzz target |
+| `kind create cluster --config hack/kind.yaml` | reproducible local cluster |
+| `kind load docker-image <img> --name e2e` | make a local image reachable |
+| `kubectl wait --for=condition=Ready <cr> --timeout=120s` | the only acceptable "wait for it" |
+| `kubectl get crd <plural>.<group> -o jsonpath='{.status.storedVersions}'` | storage-version migration check |
+| `operator-chaos experiment run --config chaos.yaml` | one drift experiment |
+| `kubectl auth can-i --list --as=system:serviceaccount:<ns>:<sa>` | actual permissions |

@@ -66,6 +66,27 @@ Status and finalizer writes are the contested paths: the user edits the spec, an
 - **Status has its own write path.** `Status().Update` / `Status().Patch` / `patch_status` only succeeds when the CRD has the status subresource. Without it, status rides on the main object and conflicts with every spec write.
 - **One status write per reconcile.** Compute conditions in memory, compare with what is stored, and write once at the end. Two writes per reconcile double the conflict window and the event volume.
 
+## Server-side apply and field ownership
+
+SSA sends only the fields you declare, and the API server records which manager owns each one. That is what lets two controllers cooperate on one object instead of overwriting each other.
+
+```go
+apply := &appsv1.Deployment{
+	TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
+	ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+	Spec:       desiredSpec,
+}
+if err := r.Patch(ctx, apply, client.Apply, client.FieldOwner("thing-operator")); err != nil {
+	return ctrl.Result{}, fmt.Errorf("apply deployment %s/%s: %w", ns, name, err)
+}
+```
+
+- **Declare the whole field set you own in one apply.** An apply that omits a field you set last time *removes* it; SSA is declarative for your manager, not incremental.
+- **A stable `FieldOwner` is part of the API.** Renaming it makes every field look newly owned, and the next apply conflicts with the old manager's leftovers.
+- **Do not `ForceOwnership` to resolve a conflict you have not read.** `kubectl get <obj> --show-managed-fields -o yaml` names the other manager; forcing takes the field and hides the design bug.
+- **You need `Create` and `Patch` verbs**, not `Update`, for an SSA-only controller — the RBAC marker must include `patch`.
+- **Typed apply needs apply-configuration types** (`applyconfiguration-gen`); unstructured apply (`unstructured.Unstructured` with the right GVK) works when you do not want the generated dependency.
+
 ## Avoiding status write storms
 
 A status write fires a watch event for every replica and every consumer. The cost is not the write; it is the fan-out.
@@ -101,7 +122,8 @@ Testability is a design property, not a test-framework choice.
 - Take the client, the clock and the recorder as fields or parameters. A reconcile that reaches for a package-level client cannot be run against a fake.
 - No sleeps, no goroutines spawned and forgotten, no reads of the wall clock for duration decisions. Return a requeue duration instead; the test asserts on it.
 - Side effects that leave the cluster (HTTP, cloud SDK) go behind an interface so the test can assert the call and inject its failure.
-- Return errors instead of panicking. A panic in a reconcile is a process crash in production and an unusable test failure in CI.
+- **Bound the reconcile with a context deadline.** controller-runtime does not impose one; a hung external call pins a worker and starves the queue. Derive `context.WithTimeout(ctx, budget)` at the top and let every call inherit it — then a stuck dependency returns a timeout instead of holding a goroutine forever.
+- Return errors instead of panicking. controller-runtime recovers a panic in its worker and re-queues the item, so the process usually survives — but the status update for that pass is lost, the log is a stack trace rather than a reason, and the retry is unbounded. Treat a panic as a bug, not a strategy.
 - Keep the function shaped as read → decide → write → set status → return, so a table test can set up objects, call once, and compare.
 
 The concrete test shapes are in the testing reference; the property to assert there is always the same: two calls, one set of writes.

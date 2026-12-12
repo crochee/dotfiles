@@ -66,6 +66,19 @@ Printer columns are `additionalPrinterColumns` entries with `name`, `type` (`str
 - The most useful set is small: the observed state, the age, and one thing the user would otherwise `kubectl get -o yaml` to see.
 - A column over a field that is usually absent prints empty and teaches users to distrust the output. Pair it with a condition or leave it out.
 
+## Lists, maps and merge semantics
+
+The API server merges lists and maps by rules the schema declares; get them wrong and every write looks like a spec change.
+
+| Schema marker | Behaviour | Use for |
+|---|---|---|
+| `x-kubernetes-list-type: map` + `x-kubernetes-list-map-keys` | merge by key, preserving order of keys | named entries (ports by `name`, env by `name`) |
+| `x-kubernetes-list-type: set` | deduplicate by value | unordered unique values |
+| `x-kubernetes-list-type: atomic` | replace the whole list | small lists where partial merge is meaningless |
+| `x-kubernetes-map-type: granular` | merge map entries individually | `nodeSelector`, labels-like maps |
+
+In Go these come from `+listType=map` and `+listMapKey=name` markers; without them a list defaults to atomic, so adding one item rewrites the whole list and conflicts with any other writer. With the status subresource, the same applies to status lists.
+
 ## CEL validation
 
 `x-kubernetes-validations` is a list of `{rule, message, messageExpression, reason, fieldPath}` evaluated by the API server after defaulting and schema validation. It is generally available from 1.29 and is the right place for cross-field invariants that a structural schema cannot express.
@@ -77,6 +90,10 @@ Use CEL for:
 - **Immutability** — a rule of `self == oldSelf` on the field you are freezing. This is stronger than a webhook because nothing can bypass it.
 
 Do not use CEL for anything that needs another object, a network call, or the cluster state. Those are webhook or reconcile concerns, and a rule that pretends otherwise either cannot be written or lies.
+
+**CEL is billed.** Each rule has an estimated cost the API server checks against a per-object budget; a rule over a large list costs per element, and a rule that iterates a list inside a list can push a legitimate CR over the limit. Keep rules to a bounded number of fields, cap list lengths in the schema (`maxItems`), and confirm with a CR at the maximum allowed size — a rule that only ever ran on the sample will reject the largest real object.
+
+When the rule must hold for resources you did not write, prefer `ValidatingAdmissionPolicy` over shipping a webhook: it is enforced by the API server, needs no TLS certificate, and has no availability window.
 
 Operational rules:
 
