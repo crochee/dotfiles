@@ -28,9 +28,10 @@ dev = [
     "pytest-asyncio>=1.4,<2",
     "pytest-cov>=7.1,<8",
     "pytest-xdist>=3.6,<4",
+    "pytest-timeout>=2.4,<3",
     "hypothesis>=6.170,<7",
     "ruff>=0.17,<1",
-    "pyright>=1.1.414,<2",
+    "pyright>=1.1.414,<2",            # or "ty>=1.0,<2"; exactly one blocking checker
     "import-linter>=2.15,<3",
 ]
 
@@ -64,17 +65,21 @@ pythonVersion = "3.15"
 typeCheckingMode = "strict"
 reportUnnecessaryTypeIgnoreComment = true
 reportMissingTypeStubs = false
+reportPrivateImportUsage = true
 
-[tool.pytest.ini_options]
-minversion = "9.0"
+[tool.pytest]
+minversion = "9.2"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --strict-config"
+addopts = ["-ra"]
+strict = true                        # strict_config + strict_markers + strict_parametrization_ids + strict_xfail
 asyncio_mode = "strict"
 # Pinned: unset, the plugin derives this from the fixture scope and plans to change the default.
 asyncio_default_fixture_loop_scope = "function"
+timeout = 60
 markers = [
-    "slow: long-running test; deselect with -m 'not slow'",
-    "integration: needs a real service; CI runs -m 'not integration' by default",
+    "slow: long-running test; deselect in the local loop",
+    "integration: needs Docker or a real service",
+    "e2e: browser-driven; money paths only",
 ]
 filterwarnings = ["error"]
 
@@ -84,7 +89,8 @@ relative_files = true
 source = ["src"]
 
 [tool.coverage.report]
-skip_covered = false
+skip_covered = true
+show_missing = true
 
 # Layer contracts — see references/architecture-and-errors.md.
 [tool.importlinter]

@@ -1,5 +1,5 @@
 # Copy to .github/workflows/ci.yml. Replace REPLACE-ME-PKG where it appears.
-# Three parallel jobs: a lint failure must not hide a test failure.
+# Four parallel jobs: a lint failure must not hide a test or type failure.
 name: ci
 
 on:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -28,12 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
-      - run: uv run pyright
+      - run: uv run pyright          # or: uv run ty check — one blocking checker
 
   test:
     runs-on: ubuntu-latest
@@ -44,13 +44,13 @@ jobs:
         python: ["3.15"]
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run pytest -q -m "not integration" --cov --cov-report=term-missing
+      - run: uv run pytest -q -m "not integration and not e2e" --cov --cov-report=term-missing
       - run: uv build
       - name: py.typed must ship in the wheel
         run: |
@@ -65,9 +65,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv export --no-dev --no-emit-project --format requirements-txt > requirements.txt
-      - run: uvx pip-audit --strict -r requirements.txt
+      - run: uv sync --locked
+      - run: uv audit

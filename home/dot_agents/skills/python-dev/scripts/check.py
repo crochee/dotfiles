@@ -9,7 +9,9 @@ ROOT is the skill directory; it defaults to the parent of this script's director
 Modes, all run unless stated:
     frontmatter  name/description/version/compatibility, and the 1024-character budget
     links        every relative link resolves, every fragment exists, no orphan reference
-    budget       SKILL.md word count, per-reference line caps, seven reference targets
+    budget       SKILL.md word count, per-reference line caps, twelve reference targets
+    tags         every cited source tag is declared in Sources and every declaration is cited
+    duplicates   exact prose lines of 12+ words repeated across files
     snippets     every ```python fence parses as a module and binds every name it loads
     runs         every ```python run fence executes and exits 0 without output
     templates    TOML parses and asserts the floors; YAML parses if PyYAML is present;
@@ -44,21 +46,26 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-SKILL_WORDS = 950
-SKILL_REFERENCE_LINKS = 7
+SKILL_WORDS = 1400
+SKILL_REFERENCE_LINKS = 12
 FRONTMATTER_CHARS = 1024
 DESCRIPTION_CHARS = 500
 SNIPPET_TIMEOUT_S = 20
 BUILD_TIMEOUT_S = 600
 
 BUDGETS = {
-    "patterns.md": 360,
-    "architecture-and-errors.md": 290,
-    "async-and-concurrency.md": 240,
-    "testing.md": 300,
-    "tooling.md": 220,
-    "data-and-resilience.md": 240,
-    "delivery.md": 300,
+    "architecture-and-errors.md": 430,
+    "patterns.md": 470,
+    "static-analysis-and-types.md": 330,
+    "async-and-concurrency.md": 340,
+    "data-and-storage.md": 400,
+    "testing.md": 540,
+    "services.md": 390,
+    "observability.md": 275,
+    "performance.md": 225,
+    "security.md": 335,
+    "cli-and-automation.md": 270,
+    "shipping.md": 360,
 }
 
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -191,9 +198,10 @@ def check_frontmatter(root: Path, report: Report) -> bool:
 
 
 def slug(heading: str) -> str:
+    """GitHub's heading slug: lowercase, punctuation dropped, each space one dash."""
     text = heading.strip().lower()
-    text = re.sub(r"`|\*|_|\[|\]|\(|\)|\.|,|:|;|!|\?|\"'", "", text)
-    return re.sub(r"\s+", "-", text).strip("-")
+    text = re.sub(r"[^\w\s-]", "", text)
+    return re.sub(r"\s", "-", text).strip("-")
 
 
 def anchors(path: Path) -> set[str]:
@@ -601,6 +609,55 @@ def check_build(root: Path, report: Report) -> None:
         report.note(f"wheel members: {json.dumps(names)[:200]}")
 
 
+# --- tags and duplication ----------------------------------------------------
+
+TAG = re.compile(r"`\[([A-Z0-9]+)\]`")
+
+
+def check_tags(root: Path, report: Report) -> None:
+    """Every tag cited is declared in Sources, and every declared tag is cited."""
+    skill = read(root / "SKILL.md")
+    _, body = split_frontmatter(skill)
+    head, _, sources = body.partition("## Sources")
+    defined = set(TAG.findall(sources))
+    used = set(TAG.findall(head))
+    for path in sorted((root / "references").glob("*.md")):
+        used |= set(TAG.findall(read(path)))
+    if not defined:
+        report.fail("tags", "SKILL.md has no ## Sources table")
+        return
+    for tag in sorted(used - defined):
+        report.fail("tags", f"`[{tag}]` is cited but not declared in Sources")
+    for tag in sorted(defined - used):
+        report.fail("tags", f"`[{tag}]` is declared but never cited")
+    report.note(f"{len(defined)} tags, {len(used)} cited")
+
+
+def duplicate_lines(root: Path) -> list[tuple[str, list[str]]]:
+    """Exact prose lines of 12+ words repeated across files."""
+    seen: dict[str, set[str]] = {}
+    for path in markdown_files(root):
+        text = FENCE.sub("", read(path))
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("|", "#")):
+                continue
+            plain = re.sub(r"[`*\[\]()]", "", stripped)
+            if len(plain.split()) < 12:
+                continue
+            key = re.sub(r"[^a-z0-9 ]", "", plain.lower())
+            key = re.sub(r"\s+", " ", key).strip()
+            seen.setdefault(key, set()).add(path.name)
+    return [(key, sorted(names)) for key, names in seen.items() if len(names) > 1]
+
+
+def check_duplicates(root: Path, report: Report) -> None:
+    duplicates = duplicate_lines(root)
+    for key, names in duplicates[:10]:
+        report.fail("duplicates", f"{', '.join(names)}: {key[:90]}")
+    report.note(f"{len(duplicates)} repeated prose lines")
+
+
 def write_project(root: Path, project: Path, report: Report) -> None:
     template = root / "assets" / "pyproject.toml.template"
     if not template.exists():
@@ -650,6 +707,8 @@ def main(argv: list[str] | None = None) -> int:
         ("frontmatter", lambda: check_frontmatter(root, report)),
         ("links", lambda: check_links(root, report)),
         ("budget", lambda: check_budget(root, report)),
+        ("tags", lambda: check_tags(root, report)),
+        ("duplicates", lambda: check_duplicates(root, report)),
         ("snippets", lambda: check_snippets(root, report)),
         ("runs", lambda: check_runs(root, report)),
         ("templates", lambda: check_templates(root, report)),

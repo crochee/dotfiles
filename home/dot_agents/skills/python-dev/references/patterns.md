@@ -1,15 +1,17 @@
 # Python Patterns Reference
 
 **Load this reference when:** writing or reviewing Python source — the version floor of a feature,
-typing depth, dataclasses, the static/runtime boundary, generators, context managers, decorators or
-paths. Every snippet parses as a complete module and imports every name it uses.
+typing depth, the choice between stdlib and a dependency, dataclasses, enums, pattern matching,
+generators, context managers, decorators or paths. Every snippet parses as a complete module and
+binds every name it uses.
 
 ## Contents
 
 - [Version gates](#version-gates) · [Typing style](#typing-style) · [Typing depth](#typing-depth)
+- [Containers](#containers) · [Enums and matching](#enums-and-matching) · [Stdlib before dependency](#stdlib-before-dependency)
 - [Dataclasses](#dataclasses) · [Static vs runtime](#static-vs-runtime) · [Generators](#generators)
-- [Context managers](#context-managers) · [Decorators](#decorators) · [Paths](#paths)
-- [Async and logging](#async-and-logging) · [Anti-patterns](#anti-patterns)
+- [Context managers](#context-managers) · [Decorators](#decorators) · [Text and bytes](#text-and-bytes)
+- [Paths](#paths) · [Anti-patterns](#anti-patterns)
 
 ## Version gates
 
@@ -23,7 +25,7 @@ last column is the decision, not the feature list.
 | `itertools.batched(items, n)` | 3.12 | — | Fixed-size chunks; replaces the `range(0, len(x), n)` slice loop |
 | `TypeVar` defaults: `class Box[T = int]:` | 3.13 | [696](https://peps.python.org/pep-0696/) | A generic whose argument is usually implied, so callers may omit it |
 | `copy.replace(obj, field=v)` | 3.13 | — | A modified copy of a frozen dataclass or named tuple, without re-listing every field |
-| Free-threaded build (`python3.13t`) | 3.13, experimental | [703](https://peps.python.org/pep-0703/) | Only after every C extension has a free-threaded wheel; see [async-and-concurrency.md](async-and-concurrency.md#free-threading) |
+| Free-threaded build (`python3.13t`) | 3.13, experimental; supported in 3.14 | [703](https://peps.python.org/pep-0703/), [779](https://peps.python.org/pep-0779/) | Only after every C extension has a free-threaded wheel; see [async-and-concurrency.md](async-and-concurrency.md#free-threading) |
 | Deferred annotations (no `from __future__`) | 3.14 | [649](https://peps.python.org/pep-0649/) | Forward references and cheaper imports; string annotations become unnecessary |
 | Template strings: `t"Hi {name}"` | 3.14 | [750](https://peps.python.org/pep-0750/) | A library that must see the template and its values separately (SQL, HTML, i18n) |
 | `map(f, a, b, strict=True)` | 3.14 | — | Zipping inputs of assumed equal length; the mismatch then raises instead of truncating |
@@ -32,6 +34,7 @@ last column is the decision, not the feature list.
 | `sentinel` | 3.15 | [661](https://peps.python.org/pep-0661/) | A distinguishable "not provided" default, replacing a module-level `object()` |
 | `TypedDict(closed=True, extra_items=...)` | 3.15 | [728](https://peps.python.org/pep-0728/) | A wire format that must reject unknown keys at the type level |
 | UTF-8 as the default encoding | 3.15 | [686](https://peps.python.org/pep-0686/) | Still pass `encoding="utf-8"` explicitly: the file must read correctly on 3.14 too |
+| `profiling.sampling` | 3.15 | [799](https://peps.python.org/pep-0799/) | A statistical profile of a running process, in the standard library |
 
 ## Typing style
 
@@ -71,6 +74,9 @@ def count_by_domain(users: Iterable[User], key: Callable[[User], str]) -> Mappin
 Annotate every public signature including `-> None`; annotate locals only where inference is
 ambiguous. A mixed file (one `Optional`, one `X | None`) is a defect: the project has one spelling.
 
+`Sequence` not `list` on a parameter that only reads; `Mapping` not `dict` on one that only looks up;
+`Iterable` when it consumes once. The abstract type documents the contract and accepts more callers.
+
 ## Typing depth
 
 The constructs below are what a strict checker needs to accept real code without `Any`. Each one has a
@@ -86,13 +92,15 @@ condition for use and a cost for misuse.
 | `Literal["a", "b"]` | A closed set of string values | Exhaustiveness is checked only inside `match`/`if` chains that the checker can see |
 | `Self` | A method returning the same type as the receiver (fluent builders, `from_dict`) | Not a substitute for a protocol: subclasses must be constructible the same way |
 | `Final` | A module-level constant or a field that must not be reassigned | Reassignment is a *checker* error, not a runtime one; do not rely on it for safety |
+| `TypeIs[T]` | A predicate that narrows a value the checker cannot narrow (`def is_str(x: object) -> TypeIs[str]`) | Stronger than `TypeGuard`: it narrows both branches, so the false branch is `object` minus `str` |
+| `assert_never(x)` | The final branch of an exhaustive `match` over an enum or union | Turns "a new variant was added" into a type error inside the function that forgot it |
 | `cast(T, v)` | Only after a runtime check that the checker cannot see | Never a fix for a real mismatch: it silences the check and moves the failure to production |
 | `if TYPE_CHECKING:` + string annotations | Breaking an import cycle for annotations only | The imported name does not exist at runtime: never use it in `isinstance`, a decorator or a default |
 
 ```python
-# requires-python >= 3.12
+# requires-python >= 3.13 — `TypeIs` is 3.13, the rest is 3.12
 from collections.abc import Callable
-from typing import ParamSpec, Protocol, override
+from typing import ParamSpec, Protocol, TypeIs, assert_never, override
 
 
 class Clock(Protocol):
@@ -128,7 +136,104 @@ class ListRepo[T](Repo[T]):
     def first(self) -> T | None:
         """`@override` makes a renamed base method a type error."""
         return super().first()
+
+
+def is_int(value: object) -> TypeIs[int]:
+    """Narrow both branches: the else branch is `object` minus `int`."""
+    return isinstance(value, int)
+
+
+def classify(value: int | str) -> str:
+    match value:
+        case int():
+            return "int"
+        case str():
+            return "str"
+        case _ as unreachable:
+            assert_never(unreachable)
 ```
+
+`Any` is a budget, not a policy: every `Any` in a public signature needs a reason (a third-party
+object with no stubs, a JSON value before validation) and belongs at the boundary, not in a use case.
+
+## Containers
+
+Pick the container by the operation, not by habit.
+
+| Need | Type | Note |
+|---|---|---|
+| Ordered sequence, append at the end | `list` | `append`/`pop` are O(1) at the end, O(n) at the front |
+| Membership test, dedupe | `set` / `frozenset` | Requires hashable elements; `frozenset` is the immutable form for keys and defaults |
+| Key lookup preserving insertion order | `dict` | Built-in order is guaranteed; no `OrderedDict` needed |
+| Counting | `collections.Counter` | `most_common(n)`; missing keys read as 0 |
+| Grouping | `collections.defaultdict(list)` | `dict.setdefault` is the alternative when the factory is not reusable |
+| FIFO / LIFO | `collections.deque` | `popleft()` is O(1); a list's `pop(0)` is O(n) |
+| Top-k stream | `heapq` | `nsmallest(k, it)` beats sorting an unbounded stream |
+| Immutable record | `NamedTuple` or frozen dataclass | Tuple form is unpackable and comparable; dataclass is clearer |
+| Fixed-shape vector | `array` / numpy | Only when numeric volume justifies the dependency |
+
+Comprehensions are for building a value, not for side effects: a loop with `append` inside a
+comprehension is a loop that lost its statement. Nested comprehensions beyond two clauses become a
+function with a name.
+
+## Enums and matching
+
+`enum.StrEnum` (3.11+) is the type for a closed set of strings that crosses a boundary: it serialises
+as its value, compares to `str`, and gives the checker a literal set to narrow.
+
+```python
+# requires-python >= 3.12
+from enum import StrEnum, auto
+from typing import assert_never
+
+
+class Status(StrEnum):
+    PENDING = auto()
+    PAID = auto()
+    REFUNDED = auto()
+
+
+def describe(status: Status) -> str:
+    """Exhaustive: adding a member makes this function a type error."""
+    match status:
+        case Status.PENDING:
+            return "awaiting payment"
+        case Status.PAID:
+            return "settled"
+        case Status.REFUNDED:
+            return "money returned"
+        case _ as unreachable:
+            assert_never(unreachable)
+```
+
+- A `str` constant module (`class Status: PENDING = "pending"`) loses exhaustiveness: `assert_never`
+  has nothing to narrow.
+- `auto()` derives the value from the member name; an explicit value is right when it is a wire format
+  (`PENDING = "pending"`) and the name must stay free to change.
+- Never compare an enum to its raw string in new code: accept the enum at the boundary, convert once.
+
+## Stdlib before dependency
+
+A dependency is a maintenance contract with a stranger. Reach for the standard library first, and
+justify each import that is not. This is the table the review asks about.
+
+| Need | Stdlib default | Add a dependency when |
+|---|---|---|
+| CLI parsing | `argparse` | Subcommands, shells and generated help outgrow it → `typer`/`click` |
+| HTTP client | `urllib.request` | Retries, connection pooling, HTTP/2, typed responses → `httpx` |
+| HTTP server | `http.server` (never in production) | Always → FastAPI/Starlette/Django, see [services.md](services.md) |
+| JSON | `json` | Speed or strict types → `orjson`/`msgspec`; measured first |
+| TOML | `tomllib` (read-only, 3.11+) | Writing TOML → `tomli-w` |
+| Data validation | explicit `isinstance`/`ValueError` | Nested payloads with many fields → pydantic |
+| Dataclasses (frozen, slots) | `dataclasses` | Validators/converters → pydantic; slots+defaults edge cases → `attrs` |
+| Retry/backoff | a `for` loop with `time.sleep` | Many call sites with per-service policy → `tenacity` |
+| Scheduling | `asyncio` loops / cron | Distributed, persistent jobs → a queue |
+| Logging | `logging` | Structured JSON with context binding → `structlog` (see [observability.md](observability.md)) |
+| Testing | `unittest` | Always → `pytest` (see [testing.md](testing.md)) |
+
+The reverse rule matters as much: a dependency the standard library has replaced should be removed.
+`pytz` → `zoneinfo`, `requests` in async code → `httpx`, `toml`/`tomli` on 3.11+ → `tomllib`,
+`pkg_resources` → `importlib.metadata`, `distutils` → `sysconfig`.
 
 ## Dataclasses
 
@@ -140,7 +245,7 @@ A dataclass is the default container for internal records. Three flags matter, a
 | `slots=True` | No per-instance `__dict__` | Breaks `functools.cached_property` and any attribute not declared on the class |
 | `kw_only=True` | Fields only by keyword | No positional construction; removes a class of argument-order bugs |
 
-```python run
+```python
 # requires-python >= 3.11
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -168,12 +273,18 @@ freezes one timestamp at class-definition time. `datetime.now(UTC)` is the 3.11+
 earlier it is `datetime.now(timezone.utc)`, and the project's floor decides which spelling appears.
 `slots=True` plus `functools.cached_property` raises `TypeError` at decoration time — pick one.
 
+**Dataclass vs pydantic vs attrs.** Dataclass for values built inside the process from already-typed
+data. Pydantic for values built from *outside*: it validates, coerces and reports every field error at
+once (see [architecture-and-errors.md](architecture-and-errors.md#boundary-mapping)). `attrs` only
+when its converters, validators or `slots` + inheritance semantics are already the project standard —
+two record libraries in one tree is one too many.
+
 ## Static vs runtime
 
 Annotations are erased at runtime, so they validate nothing. Values from outside the process are
 validated once at the edge, converted to a frozen dataclass, and typed statically inside.
 
-```python run
+```python
 # requires-python >= 3.11, pydantic >= 2.14
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -200,7 +311,7 @@ becomes a domain object is a layering question: see
 
 A generator is lazy: it holds one item, and laziness only pays when the consumer pulls one at a time.
 
-```python run
+```python
 # requires-python >= 3.11
 import tempfile
 from collections.abc import Iterator
@@ -228,7 +339,9 @@ if __name__ == "__main__":
 ```
 
 `sum(x * x for x in range(10**6))` allocates nothing, but it consumes the generator completely — it is
-not the lazy pattern it looks like.
+not the lazy pattern it looks like. A generator is single-use: passing one to two consumers silently
+gives the second an empty iterator. Append `list` to the name (`read_lines` vs `lines`) or return a
+list when it will be traversed twice.
 
 ## Context managers
 
@@ -253,7 +366,8 @@ def timed(label: str) -> Iterator[None]:
 ```
 
 For a class-based manager, `__exit__` returning `True` swallows the exception — return `False` unless
-suppression is the documented contract.
+suppression is the documented contract. `contextlib.ExitStack` is the tool for a dynamic number of
+resources: register each one and let a single `with` exit them in reverse order.
 
 ## Decorators
 
@@ -282,13 +396,39 @@ def timed[**P, R](func: Callable[P, R]) -> Callable[P, R]:
     return wrapper
 ```
 
+A decorator that takes arguments needs one more layer; annotate it as
+`Callable[[P], R] -> Callable[[Callable[P, R]], Callable[P, R]]` and return the inner decorator.
+Registration decorators (`@register`) are a design smell only when the registry is module-level
+mutable state.
+
+## Text and bytes
+
+`str` is Unicode code points; `bytes` is raw. A boundary converts once: decode on the way in, encode on
+the way out, and never mix the two in one variable. `errors="replace"` is a decision to lose data —
+use it only where a replacement character is acceptable, and log the fact.
+
+```python
+# requires-python >= 3.11
+import unicodedata
+
+
+def normalize_header(raw: bytes) -> str:
+    """Decode at the edge, normalise once, return text for the interior."""
+    text = raw.decode("utf-8", errors="strict")
+    return unicodedata.normalize("NFC", text).strip()
+```
+
+`len(s)` counts code points, not grapheme clusters: an emoji family is one glyph and several code
+points. For display width use `wcwidth`; for collation use `locale.strxfrm` or ICU via
+`pyicu` — a `sorted()` of names is wrong in German and Swedish.
+
 ## Paths
 
 Use `pathlib`, not string concatenation: `Path` composes with `/` and carries the filesystem
 operations. Always pass `encoding=`: the default is the platform's locale encoding, which differs
 between a laptop and a container.
 
-```python run
+```python
 # requires-python >= 3.11
 import tempfile
 from pathlib import Path
@@ -300,11 +440,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert config.read_text(encoding="utf-8").startswith("[app]")
 ```
 
-## Async and logging
-
-Concurrency model, cancellation and shutdown: [async-and-concurrency.md](async-and-concurrency.md).
-Handler configuration, JSON formatting and correlation ids: [tooling.md](tooling.md#logging). Library
-code logs through `logging.getLogger(__name__)` and configures nothing.
+- `Path.resolve()` before comparing or serving a user-supplied path; `is_relative_to(root)` is the
+  containment check (3.9+). A `startswith` on a string is a traversal bug (`/data/../etc`).
+- `Path.open("w")` truncates; `"x"` fails if it exists — use it for lock files and one-time writes.
+- `glob("**/*.py")` walks the tree; `rglob` and `iterdir` have different filtering rules. Prefer
+  `Path.walk()` (3.12+) when pruning directories.
 
 ## Anti-patterns
 
@@ -322,3 +462,5 @@ remains is semantic, and a reviewer must see it:
 | `field(default=datetime.now(UTC))` | Evaluated once, at class-definition time | `default_factory=lambda: ...` |
 | Upper bound on a published library's dependency | Forces your consumer's resolver to downgrade; breaks co-installation | Lower bound only; the app pins |
 | `cast()` over a real mismatch | Silences the checker, moves the failure to production | Fix the type or validate at the boundary |
+| A generator passed to two consumers | The second gets an empty iterator | Return a list, or name it `iter_*` and consume once |
+| `str` built by `+=` in a loop | Quadratic copying | `"".join(parts)` |
