@@ -14,17 +14,16 @@ browser:
   enabled: false
 
 modelRoles:
-  default: minimax-code-cn/MiniMax-M3
+  default: minimax-code-cn/MiniMax-M4:high
 
 retry:
   fallbackChains:
     default:
-      - minimax-code-cn/MiniMax-M3
-      - zai/glm-5.3
+      - zai/glm-5.4
       - deepseek/deepseek-flash
-      - minimax-code-cn/MiniMax-M3
+      - minimax-code-cn/MiniMax-M4
 
 # wezterm reports PUA support, omp auto-upgrades to nerd glyphs; pin to ascii to avoid PUA in slash.
 symbolPreset: ascii
 
-setupVersion: 2
+setupVersion: 3
