@@ -86,9 +86,9 @@ design: the outermost layer sees the raw request and the final response.
 | 8 | Exception handling (framework-level) | Turns an `AppError` into `{code, message}` |
 | 9 | Router | The handler |
 
-- **Rate limiting goes before authentication**, so a credential-stuffing flood is rejected without a
-  password hash or a token verification; the login endpoint additionally gets its own limiter keyed by
-  identity and IP.
+- **The cheap gates go before authentication** (body cap, coarse IP/connection limit), so a
+  credential-stuffing flood is rejected without a password hash or a token verification; a
+  **per-principal quota needs the identity**, so it sits after authn and before the handler.
 - A middleware that raises before the exception handler is installed produces a bare 500 with a
   traceback; install the error handler (or use the framework's) at the framework level.
 - A middleware that buffers the body breaks streaming uploads and SSE; check `Content-Type` before

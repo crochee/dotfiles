@@ -61,7 +61,9 @@ mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 ```
 
 - **`PprofBindAddress`** is a separate server: never mount pprof on the webhook or metrics port that the ingress exposes.
-- **Health probes:** `/healthz` for process liveness, `/readyz` after caches sync; a probe that checks the API server restarts every replica during an outage.
+- **Health probes:** liveness checks the process only — `/healthz` in controller-runtime, `/livez` in a
+  service; either name is configuration, the rule is the same — and readiness (`/readyz`) waits for the
+  caches to sync. A probe that calls the API server restarts every replica during an outage.
 - **`LeaderElectionID` must be unique per operator** and stable across releases; two operators sharing a lease name elect each other and one silently stops reconciling.
 - **`SetupWithManager` per controller**, each registering its own watches, indexes and predicates.
 

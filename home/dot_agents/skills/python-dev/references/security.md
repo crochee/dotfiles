@@ -205,11 +205,11 @@ def verify_password(password: str, encoded: str) -> bool:
     return hasher.verify(password, encoded)
 ```
 
-- **Argon2id** is the default: `m=19456` (19 MiB), `t=2`, `p=1` per OWASP; tune to your hardware and
-  store the parameters with the hash. bcrypt is acceptable legacy; scrypt is an alternative; SHA-256
-  or MD5 — salted or not — is not a password hash.
+- **Argon2id through `pwdlib` or `argon2-cffi`**: `PasswordHash.recommended()` picks OWASP's baseline
+  (`m=19456`, `t=2`, `p=1`). bcrypt is acceptable legacy; SHA-256 or MD5 — salted or not — is not a
+  password hash.
 - **Verify with the library**, which reads the parameters from the encoded hash and re-hashes on the
-  next login when the cost rises. Comparing hashes by hand is how timing and upgrade bugs enter.
+  next login when the cost rises; comparing hashes by hand is how timing and upgrade bugs enter.
 - **`passlib` is unmaintained**; `pwdlib` or `argon2-cffi` directly are the current choices.
 - **`secrets`, not `random`**, for tokens, ids and salts: `random` is a PRNG seeded for simulation.
 - **Compare secrets with `hmac.compare_digest`**, never `==`.

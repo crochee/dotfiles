@@ -19,7 +19,7 @@ Security in Rust is not free from memory safety: the compiler removes whole bug 
 
 | Boundary | The question | Where it is enforced |
 |---|---|---|
-| Client → HTTP/gRPC | Who is this, what may they touch, how big may the request be? | Middleware: authn → authz → body/rate limits → validation |
+| Client → HTTP/gRPC | Who is this, what may they touch, how big may the request be? | Middleware: coarse rate limit + body caps → authn → per-principal quota → authz → validation |
 | Service → service | Is the caller *this* service, and is the request replayable? | mTLS or signed token, audience check, idempotency key |
 | Service → third party | Can an attacker steer this request (SSRF) and how much can it return? | Allowlist, no redirects, response size cap |
 | Filesystem / object store | Can a path escape its root? | Capability handle (`cap-std`) or canonicalize + prefix check |
@@ -98,5 +98,5 @@ Any URL that originates from a user (webhook target, image proxy, import-by-URL)
 
 - **Track `unsafe` in the dependency graph** with `cargo geiger`; a step change is a supply-chain signal even when advisories are clean.
 - **Run the policy scanners on every PR** — `cargo audit`, `cargo deny check`, `cargo vet` for crates you have reviewed (see [supply-chain.md](supply-chain.md#auditing-the-dependency-graph)).
-- **Test the negative space:** an unauthenticated request to each route returns `401`; a wrong-tenant request returns `404`/`403` and never data; an oversized body returns `413`; a hostile URL is refused. These are cheap integration tests and they catch the regression that matters.
+- **Test the negative space:** an unauthenticated request to each route returns `401`; a wrong-tenant request returns `404` when the object's existence is secret (`403` only when it is public) and never data; an oversized body returns `413`; a hostile URL is refused. These are cheap integration tests and they catch the regression that matters.
 - **Map findings to a standard** (OWASP ASVS) so "secure" is a checklist a reviewer can audit, not a claim. `[ASVS]`

@@ -72,7 +72,7 @@ mux.HandleFunc("/", root) // {$} anchors to "/" only
 
 - `r.PathValue("id")` reads a segment; `{rest...}` captures the remainder; `{$}` anchors the end.
 - Middleware is `func(http.Handler) http.Handler`. A wrapper around `http.ResponseWriter` **must implement `Unwrap() http.ResponseWriter`**, or `http.ResponseController` can no longer `Flush`/`Hijack` for every handler behind it. `[DOC]`
-- **Order matters:** recovery → request id → logging → auth → rate limit → body limit → handler. A panic in auth must still be recovered and counted, so recovery is outermost.
+- **Order matters:** recovery → request id → logging → body limit → coarse rate limit → auth → per-principal quota → authz → handler. Recovery is outermost so a panic in auth is still counted; the body cap and the coarse limiter run before auth, so a flood never pays for token verification. A per-principal quota needs the identity, so it sits after auth.
 - A middleware that writes a response must not call `next` afterwards; `http.Error` after a partial write is a superfluous-WriteHeader bug.
 
 ## Body limits and load shedding
@@ -87,7 +87,7 @@ mux.HandleFunc("/", root) // {$} anchors to "/" only
 - **Connect for a new service:** it speaks gRPC, gRPC-Web and plain JSON over the same handler, runs on `net/http`, and needs no separate server stack. Use `grpc-go` when you need its exact features (advanced LB policies, xDS).
 - **Set the message-size limits explicitly:** gRPC `grpc.MaxRecvMsgSize`/`MaxSendMsgSize` (default 4 MiB), Connect `connect.WithReadMaxBytes`/`WithSendMaxBytes`. The default is a limit, not a guarantee — a client can send a bomb below it.
 - **Deadlines are mandatory:** a client that sets none gets none. On the server, derive from the incoming deadline and *shorten* it for downstream calls; never extend it.
-- **Interceptor order mirrors HTTP middleware** (`grpc.ChainUnaryInterceptor` or `connect.WithInterceptors`): recovery (turn a panic into `codes.Internal`), then metrics/logging, then auth, then rate limit.
+- **Interceptor order mirrors HTTP middleware** (`grpc.ChainUnaryInterceptor` or `connect.WithInterceptors`): recovery (turn a panic into `codes.Internal`), then metrics/logging, then coarse rate limit, then auth, then the per-principal quota.
 - **Status codes are the contract:** `NotFound`, `InvalidArgument`, `PermissionDenied`, `Unauthenticated`, `ResourceExhausted`, `Unavailable`. Returning `Unknown` for everything makes the client's retry policy impossible to write.
 - **Keepalive and connection reuse:** set server `KeepaliveParams` and client `keepalive` so an idle load balancer does not silently drop a connection mid-call.
 

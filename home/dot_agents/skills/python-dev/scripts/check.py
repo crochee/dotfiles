@@ -59,7 +59,7 @@ BUDGETS = {
     "static-analysis-and-types.md": 340,
     "async-and-concurrency.md": 340,
     "data-and-storage.md": 400,
-    "testing.md": 570,
+    "testing.md": 580,
     "services.md": 400,
     "observability.md": 275,
     "performance.md": 225,

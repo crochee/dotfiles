@@ -499,12 +499,15 @@ pytest --cov --cov-report=term-missing
 
 - `--cov` with no value reads `source`; naming a package by hand (`--cov=pkg` under a `src/` layout)
   usually reports 0%, because the importable name is the directory under `src/`.
-- Do **not** put `--cov-fail-under` in the config: one global number is either meaningless or fights
-  every refactor. Keep a floor in a file and ratchet it in CI:
-  `pytest --cov --cov-fail-under="$(cat .coverage-floor)"`.
-- Raise the floor when the number rises; never lower it in the same commit that removes tests.
-- **Diff coverage** is the useful per-change gate: the lines a PR adds are covered, while legacy debt
-  is left alone. Whatever the tool, the question is "did this change ship untested lines".
+- **A single global number hides the package that matters**: one well-tested utility can hold the total
+  at 80% while the pricing module sits at 20%. Gate the unit that matters — per file/package, or per
+  diff — and keep the global `--cov-fail-under` only as a backstop that ratchets upward. Coverage is a
+  search tool, never a target.
+- **Per-file gate without another service**: `coverage json -q`, then fail on any file below the floor
+  (start at 70 and ratchet). Raise it when the number rises; never lower it in the same commit that
+  removes tests.
+- **Diff coverage** binds the change: the lines a PR adds are covered, while legacy debt is left alone.
+  Whatever the tool, the question is "did this change ship untested lines", not "is the number high".
 - A branch that cannot be reached is better deleted than covered.
 
 ## Parallel and fast
@@ -533,7 +536,7 @@ database; and delete tests that assert framework behaviour.
 | Tier | Runs | Budget |
 |---|---|---|
 | **pre-commit / local** | `ruff check` + `ruff format --check`; type check on changed packages; `pytest -n auto -m "not slow and not integration and not e2e"` | < 60 s for the loop |
-| **PR** | Full ruff + full type check; unit + property tests; fast integration (Postgres, Redis containers); coverage floor and diff coverage; `uv audit`; `ruff --select S` | < 10 min |
+| **PR** | Full ruff + full type check; unit + property tests; fast integration (Postgres, Redis containers); per-file coverage and diff coverage; `uv audit`; `ruff --select S` | < 10 min |
 | **nightly** | Full testcontainers matrix (Postgres/Kafka/Redis); Hypothesis exhaustive profile; `mutmut` on core modules; `schemathesis` on changed endpoints | minutes, not blocking a merge |
 | **release** | E2E money paths; Pact verification; install the built wheel in a clean environment and run the smoke command; `py.typed` in the wheel; dependency licence check | minutes |
 
