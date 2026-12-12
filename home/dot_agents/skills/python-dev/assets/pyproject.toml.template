@@ -80,6 +80,7 @@ markers = [
     "slow: long-running test; deselect in the local loop",
     "integration: needs Docker or a real service",
     "e2e: browser-driven; money paths only",
+    "probe: calls the real external API; nightly only, never a PR gate",
 ]
 filterwarnings = ["error"]
 

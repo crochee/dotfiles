@@ -11,6 +11,7 @@
 - [Unit tests](#unit-tests)
 - [Integration and end-to-end tests](#integration-and-end-to-end-tests)
 - [Contract testing](#contract-testing)
+- [External APIs you cannot run](#external-apis-you-cannot-run)
 - [Table-driven tests with rstest](#table-driven-tests-with-rstest)
 - [Snapshot and compile-fail UI tests: insta and trybuild](#snapshot-and-compile-fail-ui-tests-insta-and-trybuild)
 - [Mocking: sans-IO test-util vs mockall](#mocking-sans-io-test-util-vs-mockall)
@@ -62,6 +63,7 @@ Deny warnings through Cargo (`CARGO_BUILD_WARNINGS=deny`, Rust 1.97+) rather tha
 | **Integration** | `tests/` directory (one binary per suite) | Every published library, and a service's pure logic surface (no sockets, no real DB) | That the *public* API contract works as documented |
 | **Service E2E** | Single-binary `tests/e2e/main.rs` driving the real router or binary: `testcontainers`/`#[sqlx::test]`, `wiremock`, `reqwest`/`tonic` client | Any service whose wiring, serialization, DB behavior, or side effects need proof | Real sockets, real DB, real serialization, real routing, real side effects |
 | **Contract** | `pact_consumer` + `pact_verifier`/`pact_verifier_cli`, or schema + golden fixtures | Every cross-service or cross-team boundary | That a provider never silently breaks a consumer |
+| **External API (no sandbox)** | `wiremock` stub at the wire + a scheduled `#[ignore]` probe | A third party you cannot run, start or verify | Well-formed requests, and drift is *detected*, not blocked |
 | **Property** | `proptest` (+ `proptest-state-machine`) | Parsers, codecs, serializers, core algorithms, state machines | Invariants across inputs no hand-written case imagined |
 | **Snapshot** | `insta` | CLI/HTTP output, rendered diagnostics, proc-macro expansion, JSON/TOML payloads | Stability of complex output without brittle `assert_eq!` |
 | **Mock / stub** | `mockall` on traits you own; prefer real doubles | Only where no real double exists (no in-memory impl, fake clock, temp dir) | Isolation of a trait seam — nothing else |
@@ -176,6 +178,33 @@ Flow: the consumer test publishes the pact to a broker tagged with its branch �
 - **Round-trip property:** `proptest` on `decode(encode(x)) == x` catches codec drift but proves nothing about *other* implementations — it never replaces a contract test at a cross-team boundary.
 
 A contract test belongs to the **consumer**; the verification belongs to the **provider**; breaking changes ship as expand-and-contract (add → migrate → remove), never as a simultaneous rename.
+
+## External APIs you cannot run
+
+A dependency you can reach only over HTTP — no sandbox, no container to start — splits into three
+layers. Only the drift probe stays off the merge gate.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| HTTP stub | Yes | Your URL building, headers, serde, status mapping, retry and backoff | `wiremock` (or `mockito`) |
+| Consumer contract | Yes | The expectation you recorded still matches what you believe the API does | `pact_consumer`; the pact file in VCS |
+| Drift probe | No — scheduled | The provider still behaves as expected | An `#[ignore]` probe against the real host + `oasdiff` |
+
+- **Stub at the wire, never at the trait.** `mockall` on your own `PaymentGateway` proves that
+  `charge(100)` was called; it cannot see a missing `Content-Type`, a wrong body, or an ignored
+  `Retry-After`. Start a `wiremock::MockServer`, point the real `reqwest` client at it, assert
+  method/path/headers/body, and script the edge responses: `429` with `Retry-After`, a `5xx` series, a
+  truncated body, and `set_delay` for the timeout path.
+- **A pact no provider ever verifies is documentation.** It stops your refactor from redefining the
+  interface, but it cannot see the provider change. Commit the pact file and enable `pact_verifier`
+  only when the provider actually runs it.
+- **The probe is the only layer that sees drift.** Keep it behind `#[ignore]` (or a separate binary)
+  so `cargo test` stays offline; a nightly job runs it with a sandbox key, asserts the status and that
+  the body still deserializes into the typed model, and alerts. With a spec, `oasdiff breaking` against
+  the last-good document is cheaper than a bespoke diff.
+- **The PR never touches the real host**, not even once: rate limits, quotas and provider flakes would
+  turn the gate into a coin flip. The probe owns the real call, sends the smallest possible read,
+  respects the limit, and keeps the last-good payload for comparison.
 
 ## Table-driven tests with rstest
 

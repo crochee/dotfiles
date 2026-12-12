@@ -11,6 +11,7 @@
 - [Visual regression](#visual-regression)
 - [E2E: the money path](#e2e-the-money-path)
 - [Contract tests](#contract-tests)
+- [External APIs you cannot run](#external-apis-you-cannot-run)
 - [Accessibility tests](#accessibility-tests)
 - [Type tests](#type-tests)
 - [Micro-frontend boundaries](#micro-frontend-boundaries)
@@ -41,6 +42,7 @@ A test on the wrong layer is worse than none: it is green while the real composi
 | Layout, colour, spacing, z-index collapse | Visual | Storybook + screenshot diff | Pixel truth no assertion describes |
 | Money path across pages and auth | E2E | Playwright | Only a real browser proves the journey |
 | API field renamed by a backend team | Contract | Pact | Neither side's tests see the other |
+| Third-party API with no sandbox | Integration stub + scheduled probe | MSW now; a nightly real call later | The wiring executes, and drift is *detected*, not blocked |
 | Contrast, focus, announcements, keyboard | Accessibility | axe + keyboard walk | Machine-checkable subset + human path |
 | Public type contract narrowed | Type test | `tsd` / `expectTypeOf` | Compilation succeeds either way |
 | Remote fails to load in the host shell | Cross-boundary E2E | Playwright against the host | Each remote's tests pass in isolation |
@@ -238,6 +240,33 @@ MSW models *what the frontend thinks the API returns*. Pact checks *whether the 
 | One provider, no separate consumer team | schema + golden fixtures at the boundary |
 
 The flow: the consumer test records interactions into a pact file, publishes to a broker tagged with the branch, the provider's CI verifies every pact for that branch, and the release gate calls `can-i-deploy`. It is worth the machinery exactly when a backend can ship a breaking change without running your tests — not before.
+
+## External APIs you cannot run
+
+A third-party API you cannot start — no sandbox, no container, no control over its releases — splits
+into four layers. Everything except the drift probe is a PR gate.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| HTTP stub | Yes | URL building, headers, JSON, status and error mapping, retry | MSW at the network boundary |
+| Complex sequences | Yes | `429` + `Retry-After`, timeouts, `5xx` series, record/replay | WireMock in a container |
+| Consumer contract | Yes | The expectation you recorded still matches what you believe the API does | `@pact-foundation/pact` |
+| Drift probe | No — scheduled | The provider still behaves as expected | A nightly request + `zod`/`ajv` + `oasdiff` |
+
+- **MSW first.** `vi.mock('./api')` replaces the module that contains the wiring, so the request
+  building, the JSON shape and the error mapping never run — exactly the code most likely to be
+  wrong. MSW intercepts at the HTTP layer, so the real client executes against a fake server.
+- **WireMock for what MSW makes awkward**: a `429` with `Retry-After`, a timeout, a `5xx` sequence, or
+  recording a real interaction once and replaying it as a baseline. Recording is a snapshot, not a
+  contract; re-record it when the provider changes.
+- **Pact without provider verification is a recorded expectation, not a guarantee**: it catches your
+  own refactor, not the provider's release. Commit the pact file and enable the provider side only
+  when the provider runs it.
+- **The probe is the only layer that sees drift.** A nightly Node (or Playwright `request`) job calls
+  the real endpoint with a sandbox key, validates the body with the same `zod`/`ajv` schema the client
+  uses, and alerts. Where a spec exists, `oasdiff breaking` between the last-good and current document
+  is cheaper. Failure pages the owner; it never blocks a merge.
+- **No PR touches the real endpoint**: rate limits and provider flakes would make the gate a coin flip.
 
 ## Accessibility tests
 

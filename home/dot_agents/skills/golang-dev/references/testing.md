@@ -11,6 +11,7 @@
 - [Fuzzing: the seed corpus is the regression suite](#fuzzing-the-seed-corpus-is-the-regression-suite)
 - [Integration tests behind build tags](#integration-tests-behind-build-tags)
 - [Contract testing](#contract-testing)
+- [External APIs you cannot run](#external-apis-you-cannot-run)
 - [Test doubles: hand-written fakes first](#test-doubles-hand-written-fakes-first)
 - [Benchmarks and performance tests](#benchmarks-and-performance-tests)
 - [Testing the tests: mutation and per-package coverage](#testing-the-tests-mutation-and-per-package-coverage)
@@ -57,6 +58,7 @@ The tools are the standard library plus a small, deliberate set: `testing`, `tes
 | **Concurrency** | `-race`, `t.Parallel`, `synctest`, `goleak` | Anything starting a goroutine | Races, leaked goroutines, wrong time logic |
 | **Integration** | `//go:build integration` + `testcontainers-go`/Compose | Real DB, queue, cache, or container wiring | SQL, transactions, driver behaviour, serialization |
 | **Contract** | `pact-go` (V2/V4), or protobuf/OpenAPI diff | Every cross-team boundary | Provider never silently breaks a consumer |
+| **External API (no sandbox)** | `httptest.Server` stub + a build-tagged probe on cron | A third party you cannot run or verify | Well-formed requests, and drift is *detected*, not blocked |
 | **Service E2E** | Real binary over HTTP/gRPC, real deps | Any service with wiring worth proving | Routing, serialization, auth, side effects |
 | **UI E2E** | `playwright-go`, only if the artifact is a UI | WASM/server-rendered front end, ≤5 journeys | A user can finish the critical journey |
 | **Benchmark** | `testing.B` + `b.Loop` + `benchstat` | Any hot path with a baseline | Function-level regression, statistically judged |
@@ -220,6 +222,35 @@ When a broker is too much machinery, pick exactly one schema mechanism per bound
 - **Protobuf** — `buf breaking --against '.git#branch=main'` is a contract test for gRPC.
 - **OpenAPI** — `oasdiff breaking` fails on a removed field, a narrowed type, or a new required property.
 - **Round-trip property** — `decode(encode(x)) == x` catches codec drift but proves nothing about other implementations; it never replaces a contract test.
+
+## External APIs you cannot run
+
+When the dependency is an HTTP API with neither a sandbox nor a container you may launch, the work
+splits into three layers; only the drift probe stays out of the merge gate.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| HTTP stub | Yes | URL building, headers, JSON, status mapping, retry and `Retry-After` | `httptest.NewServer` (default) or `gock` |
+| Consumer contract | Yes | The expectation you recorded still matches what you believe the API does | `pact-go/v2`; the pact file in VCS |
+| Drift probe | No — scheduled | The provider still behaves as expected | `//go:build probe` test on a cron + `oasdiff` |
+
+- **`httptest.NewServer` is the default.** The real `http.Client` executes against a real listener, so
+  routing, headers, encoding and status mapping all run. Point the client's base URL at
+  `server.URL`; script `429` with `Retry-After`, a `5xx` series and a truncated body.
+- **`gock` intercepts by swapping the transport.** Use it when the client dials a hard-coded
+  third-party host you cannot inject; a client constructed with its own transport bypasses gock
+  entirely, which is the silent failure to check for when a mocked test still reaches the network.
+- **Never `gomock` your own `PaymentGateway` interface here.** It proves `Charge(100)` was called, not
+  that the POST body, `Content-Type` or 429 handling is right; the HTTP boundary is the seam.
+- **A consumer pact without provider verification documents your expectation**; it does not detect
+  the provider changing. Commit the pact file and turn on verification only when the provider runs it.
+- **The probe is the only layer that sees drift.** A `//go:build probe` test (or `testing.Short()`
+  guard) keeps `go test ./...` offline; a nightly job runs `go test -tags=probe ./internal/probe` with
+  a sandbox key, asserts status and `json.Unmarshal` into the typed model, and alerts. `oasdiff
+  breaking` on the last-good spec is the cheaper variant.
+- **No PR request reaches the real host**: quotas, rate limits and provider flakes would make the gate
+  non-deterministic. The probe sends the smallest read, respects the limit, and keeps the last-good
+  response.
 
 ## Test doubles: hand-written fakes first
 

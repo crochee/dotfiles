@@ -9,7 +9,7 @@ other, and a test that cannot fail is decoration.
 
 - [Risk to layer](#risk-to-layer) · [Configuration](#configuration) · [Cases](#cases) · [Fixtures](#fixtures) · [Fakes over mocks](#fakes-over-mocks)
 - [Property tests](#property-tests) · [Integration with containers](#integration-with-containers) · [Database fixture](#database-fixture)
-- [Async tests](#async-tests) · [API and contract tests](#api-and-contract-tests) · [E2E](#e2e)
+- [Async tests](#async-tests) · [API and contract tests](#api-and-contract-tests) · [External APIs you cannot run](#external-apis-you-cannot-run) · [E2E](#e2e)
 - [Mutation testing](#mutation-testing) · [Coverage](#coverage) · [Parallel and fast](#parallel-and-fast)
 - [CI tiers](#ci-tiers) · [Flakes](#flakes) · [What a good suite contains](#what-a-good-suite-contains)
 
@@ -26,6 +26,7 @@ allocation below is the defence: name the risk, then pick the cheapest layer tha
 | A response shape, status code, auth rule | API test through the ASGI app + `httpx` | A unit test on the handler skips middleware and serialization |
 | A queue message / event schema | Contract test against the consumer's parser | The producer and consumer drift independently |
 | Another team's HTTP API | Pact (consumer-driven) or a schema test | Mocking the client proves only that the mock works |
+| A third-party API with no sandbox | Stub at the HTTP boundary + a nightly probe | The PR must stay offline; only real calls see provider drift |
 | Login, checkout, payment | One E2E per money path (Playwright) | Everything else is cheaper below |
 | Test quality itself | Mutation testing on the core modules | Coverage cannot tell an assertion from a call |
 
@@ -63,6 +64,7 @@ markers = [
     "slow: long-running test; deselected in the local loop",
     "integration: needs Docker or a real service; runs in the PR/nightly jobs",
     "e2e: browser-driven; runs on the money paths only",
+    "probe: calls the real external API; nightly only, never a PR gate",
 ]
 filterwarnings = ["error"]
 ```
@@ -410,6 +412,35 @@ def test_create_order_rejects_unknown_field() -> None:
   review.
 - Assert the error body's `code`, not the English message: messages are copy, codes are an interface.
 
+## External APIs you cannot run
+
+An HTTP dependency with no sandbox and no container you can start splits into four layers; only the
+drift probe is non-blocking.
+
+| Layer | Blocks the PR | What it proves | Tool |
+|---|---|---|---|
+| HTTP stub | Yes | URL building, headers, serialization, status and error mapping, retry | `respx` (httpx), `responses` (requests), `pytest-httpx` |
+| Recorded replay | Yes | The exact wire shape that once worked keeps parsing | VCR.py cassettes |
+| Consumer contract | Yes | The expectation you recorded still matches what you believe the API does | `pact-python` 4.x; the pact file in VCS |
+| Drift probe | No — scheduled | The provider still behaves as expected | `@pytest.mark.probe` on a cron + `openapi-core`/`jsonschema` + `oasdiff` |
+
+- **Stub at the library boundary.** `respx` and `responses` intercept the client library, so the URL
+  assembly, headers, serialization and error mapping all execute. Assert the outgoing request and
+  script the edges: `429` with `Retry-After`, a `5xx`, a malformed body, a timeout.
+- **Never `mocker.patch("requests.get")`** (or `httpx.get`): that replaces the function containing the
+  wiring, leaving a test that proves a mock was called.
+- **VCR.py records reality once and replays it offline.** It carries the real headers and encoding a
+  hand-written stub forgets, but a cassette expires: a scheduled re-record job is mandatory, and
+  secrets must be filtered before the cassette is committed.
+- **`pact-python` without provider-side verification only pins your own reading of the API**; it
+  cannot see the provider change. Commit the pact file and verify on the provider side when you can.
+- **The probe is the only layer that sees drift.** Mark it `probe`, exclude it from the default run
+  (`-m "not probe"`), and let a nightly job call the real endpoint with a sandbox key: assert the
+  status, validate the body against the OpenAPI schema (`openapi-core`) or the pydantic model, and
+  alert. `oasdiff breaking` on the spec is cheaper when one exists.
+- **The PR suite never calls the real endpoint**: quotas, rate limits and provider flakes would make
+  it non-deterministic.
+
 ## E2E
 
 E2E is the expensive layer and the only one that proves the browser + backend + database work
@@ -452,7 +483,7 @@ test fails. Survivors are assertions you did not write.
 # pyproject.toml — mutmut 3 reads the paths from here, not from the command line
 [tool.mutmut]
 source_paths = ["src/"]
-pytest_add_cli_args_test_selection = ["tests/", "-m", "not integration and not e2e"]
+pytest_add_cli_args_test_selection = ["tests/", "-m", "not integration and not e2e and not probe"]
 # A fork-unsafe test setup (gevent, grpc, torch) needs a clean server per worker.
 process_isolation = "forkserver"
 # Only mutate lines a test actually ran: unreachable-code mutants are noise.
@@ -516,7 +547,7 @@ pytest --cov --cov-report=term-missing
 |---|---|
 | `pytest -x` | Stop at the first failure |
 | `pytest -k "name"` | Run tests whose name matches |
-| `pytest -m "not slow and not integration and not e2e"` | The local loop |
+| `pytest -m "not slow and not integration and not e2e and not probe"` | The local loop |
 | `pytest --lf` | Re-run only the tests that failed last time |
 | `pytest -n auto --dist worksteal` | Parallel across processes; work-stealing rebalances the tail |
 | `pytest --durations=10` | The ten slowest tests |
@@ -535,9 +566,9 @@ database; and delete tests that assert framework behaviour.
 
 | Tier | Runs | Budget |
 |---|---|---|
-| **pre-commit / local** | `ruff check` + `ruff format --check`; type check on changed packages; `pytest -n auto -m "not slow and not integration and not e2e"` | < 60 s for the loop |
-| **PR** | Full ruff + full type check; unit + property tests; fast integration (Postgres, Redis containers); per-file coverage and diff coverage; `uv audit`; `ruff --select S` | < 10 min |
-| **nightly** | Full testcontainers matrix (Postgres/Kafka/Redis); Hypothesis exhaustive profile; `mutmut` on core modules; `schemathesis` on changed endpoints | minutes, not blocking a merge |
+| **pre-commit / local** | `ruff check` + `ruff format --check`; type check on changed packages; `pytest -n auto -m "not slow and not integration and not e2e and not probe"` | < 60 s for the loop |
+| **PR** | Full ruff + full type check; unit + property tests; fast integration (Postgres, Redis containers); per-file coverage and diff coverage; `uv audit`; `ruff --select S`; never `probe` | < 10 min |
+| **nightly** | Full testcontainers matrix (Postgres/Kafka/Redis); Hypothesis exhaustive profile; `mutmut` on core modules; `schemathesis` on changed endpoints; `pytest -m probe` against the real API with a sandbox key | minutes, not blocking a merge |
 | **release** | E2E money paths; Pact verification; install the built wheel in a clean environment and run the smoke command; `py.typed` in the wheel; dependency licence check | minutes |
 
 The PR tier must not depend on the nightly tier being green: a red nightly is a backlog item, a red PR

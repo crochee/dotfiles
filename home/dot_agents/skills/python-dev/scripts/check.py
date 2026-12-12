@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-SKILL_WORDS = 1500
+SKILL_WORDS = 1520
 SKILL_REFERENCE_LINKS = 12
 FRONTMATTER_CHARS = 1024
 DESCRIPTION_CHARS = 600
@@ -59,7 +59,7 @@ BUDGETS = {
     "static-analysis-and-types.md": 340,
     "async-and-concurrency.md": 340,
     "data-and-storage.md": 400,
-    "testing.md": 580,
+    "testing.md": 640,
     "services.md": 400,
     "observability.md": 275,
     "performance.md": 225,

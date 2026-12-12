@@ -94,7 +94,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 | Gate actually blocks | `grep -n "continue-on-error\|\|\| true" .github/workflows/*.yml` — none | `[TY]` |
 | Suppression budget | `rg -o "type: ignore\|# noqa" src \| wc -l` — not higher than the baseline | `[RUFF]` |
 | No swallowed error | `ruff check --select BLE,TRY,EM,LOG,G .` | `[PEP8]` |
-| Fully annotated | The configured checker reports zero diagnostics, or the baseline did not rise | `[TY]` `[PYRIGHT]` |
+| Fully annotated | Zero diagnostics, or a baseline that did not rise | `[TY]` `[PYRIGHT]` |
 | Aware datetimes | `ruff check --select DTZ .` | `[DTZ]` |
 | No blocking call in `async` | `rg -n "time\.sleep\|requests\.\|open\(" src` — inspect callers | `[ASYN]` |
 | Injection sinks | `ruff check --select S .`; SQL is bound, sort keys are mapped | `[OWASP]` |
@@ -113,7 +113,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 | [static-analysis-and-types.md](references/static-analysis-and-types.md) | Ruff, the ty/pyright/mypy choice, the adoption ladder and baseline ratchet, suppressions, stubs, `py.typed`. |
 | [async-and-concurrency.md](references/async-and-concurrency.md) | asyncio vs threads vs processes; TaskGroup, timeouts, cancellation, queues, shutdown, free-threading. |
 | [data-and-storage.md](references/data-and-storage.md) | SQLAlchemy 2.1, unit of work, isolation, Alembic expand/contract, pooling, scaling queries, outbox, caching. |
-| [testing.md](references/testing.md) | **The test spine:** risk-to-layer, pytest 9, fixtures, Hypothesis, testcontainers, mutation, coverage, CI tiers. |
+| [testing.md](references/testing.md) | **The test spine:** risk-to-layer, pytest 9, fixtures, Hypothesis, testcontainers, mutation, coverage, third-party stubs and drift probes, CI tiers. |
 | [services.md](references/services.md) | FastAPI/Django choice, lifespan, middleware, DI, error mapping, auth, background work, health, workers. |
 | [observability.md](references/observability.md) | Logging, correlation, metrics, OpenTelemetry, SLO burn-rate alerts, error tracking, production profiling. |
 | [performance.md](references/performance.md) | Profiling tools, where Python is slow, batching, memory, startup, the extension ladder, benchmarks, load tests. |
@@ -127,7 +127,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 uv run ruff check .
 uv run ruff format --check .
 uv run pyright                     # or: uv run ty check — one blocking checker
-uv run pytest -q -m "not integration and not e2e"
+uv run pytest -q -m "not integration and not e2e and not probe"
 uv build
 python3 scripts/check.py
 ```

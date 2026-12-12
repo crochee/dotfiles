@@ -134,7 +134,7 @@ Every mode ends with evidence: contrast ratios per pair, the axe command and out
 | [references/react-patterns.md](references/react-patterns.md) | Writing React components — accessible compound components, hooks, forms, dialogs, memoisation, code splitting. |
 | [references/architecture-and-state.md](references/architecture-and-state.md) | Choosing a rendering model, routing and data fetching, the state taxonomy, feature folders, module boundaries, micro-frontends, internationalisation and RTL layout. |
 | [references/typescript-discipline.md](references/typescript-discipline.md) | TypeScript at scale — `strict` flags, boundary parsing, exported-type contracts, `tsd`, exhaustive checks, TS 7 compiler. |
-| [references/testing.md](references/testing.md) | **The test spine:** trophy allocation, Vitest browser mode, Testing Library, MSW, Playwright, visual and accessibility tests, Pact, CI tiers, flake policy. |
+| [references/testing.md](references/testing.md) | **The test spine:** trophy allocation, Vitest browser mode, Testing Library, MSW, Playwright, visual and accessibility tests, Pact, third-party API stubs and drift probes, CI tiers, flake policy. |
 | [references/accessibility.md](references/accessibility.md) | Engineering WCAG 2.2 AA — semantics, focus management, live regions, dialogs, forms, motion, axe baseline, keyboard testing. |
 | [references/performance.md](references/performance.md) | Meeting Core Web Vitals — bundles, images, fonts, INP, React Compiler, RUM, motion budgets. |
 | [references/build-and-ci.md](references/build-and-ci.md) | Toolchain and monorepo — pnpm/Turborepo, ESLint flat config, Vite/Next build, caching, CI tiers, release. |
