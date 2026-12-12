@@ -3,7 +3,7 @@ name: frontend-design
 description: "Produces a screen a user can finish a job on and a frontend that survives scale: flows and five-state coverage, a token-driven visual system, strict TypeScript boundaries, state and data architecture, the testing trophy, WCAG 2.2 AA engineering, performance budgets, and rubric-scored audits. Use when planning UX, building a design system or component library, implementing React/Next apps, choosing a test layer, fixing a templated or inaccessible UI, or reviewing a large TypeScript codebase. Not for backend or API contracts, throwaway UI variants, or formal conformance statements (VPAT/ACR). 中文：UX 流程、设计系统、组件实现、状态与数据架构、前端测试抉择、可访问性、性能预算、界面审计。"
 license: MIT
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Frontend Design & Engineering
@@ -132,7 +132,7 @@ Every mode ends with evidence: contrast ratios per pair, the axe command and out
 | [references/design-audit.md](references/design-audit.md) | Scoring an interface, writing an audit or AI-slop report, WCAG 2.2 AA targets, verification commands. |
 | [references/usability-testing.md](references/usability-testing.md) | Planning a usability test — 5-participant protocol, task scripts, observation sheet, severity. |
 | [references/react-patterns.md](references/react-patterns.md) | Writing React components — accessible compound components, hooks, forms, dialogs, memoisation, code splitting. |
-| [references/architecture-and-state.md](references/architecture-and-state.md) | Choosing a rendering model, routing and data fetching, the state taxonomy, feature folders, module boundaries, micro-frontends. |
+| [references/architecture-and-state.md](references/architecture-and-state.md) | Choosing a rendering model, routing and data fetching, the state taxonomy, feature folders, module boundaries, micro-frontends, internationalisation and RTL layout. |
 | [references/typescript-discipline.md](references/typescript-discipline.md) | TypeScript at scale — `strict` flags, boundary parsing, exported-type contracts, `tsd`, exhaustive checks, TS 7 compiler. |
 | [references/testing.md](references/testing.md) | **The test spine:** trophy allocation, Vitest browser mode, Testing Library, MSW, Playwright, visual and accessibility tests, Pact, CI tiers, flake policy. |
 | [references/accessibility.md](references/accessibility.md) | Engineering WCAG 2.2 AA — semantics, focus management, live regions, dialogs, forms, motion, axe baseline, keyboard testing. |
@@ -184,7 +184,8 @@ Every mode ends with evidence: contrast ratios per pair, the axe command and out
 | `[TS]` | TypeScript docs and release notes — https://www.typescriptlang.org/docs/ |
 | `[VITE]` | Vite docs — https://vite.dev/ |
 | `[VITEST]` | Vitest docs (browser mode) — https://vitest.dev/ |
-| `[RTL]` | Testing Library principles — https://testing-library.com/docs/ |
+| `[TL]` | Testing Library principles — https://testing-library.com/docs/ |
+| `[ICU]` | Unicode ICU message format — https://unicode-org.github.io/icu/userguide/format_parse/messages/ |
 | `[MSW]` | Mock Service Worker — https://mswjs.io/ |
 | `[PW]` | Playwright docs — https://playwright.dev/ |
 | `[SB]` | Storybook docs — https://storybook.js.org/ |

@@ -119,6 +119,21 @@ Adopt only when independent deployment is a real requirement — separate teams 
 - **Cross-boundary behaviour needs its own tests** — see [testing.md](testing.md#micro-frontend-boundaries).
 - **Style isolation**: CSS Modules or a scoped layer; global resets in a remote leak into the host.
 
+## Internationalisation and bidirectional layout
+
+A string table added late touches every component; a logical-property migration added late touches every stylesheet. Decide both before the first screen ships.
+
+- **Message catalogues, not concatenation.** ICU messages (`react-intl`/FormatJS, or i18next with the ICU plugin) express plurals and gender: `{count, plural, one {# item} other {# items}}`. `count === 1 ? 'item' : 'items'` is wrong in most languages, and interpolating fragments breaks word order.
+- **`Intl` for every date, number, currency and relative time.** `new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100)` — a hand-rolled formatter is a locale bug waiting for the first user abroad. Store timestamps in UTC, render in the user's zone.
+- **Keys are stable identifiers**, colocated with the feature (`features/orders/messages.en.json`), not the English sentence: using source text as a key makes a copy edit a breaking change.
+- **Missing keys fail the build**, at least in CI; falling back to the key name in production is a visible defect.
+- **Pseudo-localisation** (`[!!! Ŝéñd !!!]`) in a dev locale catches truncation, hardcoded strings and unwrapped literals before a translator sees them.
+- **Layout must expand ~40%.** German and Russian are longer; fixed-width buttons and `white-space: nowrap` on labels break first.
+- **RTL is a layout mode, not a translation.** Use logical properties (`margin-inline-start`, `padding-inline`, `inset-inline-start`), set `dir` on `<html>`, and mirror only directional icons (chevrons, arrows) — never logos or media controls.
+- **Fonts per script**: a Latin-only display face falls back badly for CJK or Arabic; subset and declare fallbacks.
+- **Hydration must agree on locale and timezone** between server and client, or the first render mismatches; read them from a cookie or the request, not `navigator` during render.
+- **Test one non-English, RTL locale** in the integration suite: it catches hardcoded strings, wrong direction and layout overflow in a single test.
+
 ## Anti-patterns worth naming
 
 | Smell | Why it hurts |
@@ -138,4 +153,4 @@ Adopt only when independent deployment is a real requirement — separate teams 
 | `[REACT]` | React docs: server components, Suspense, state — https://react.dev/ |
 | `[MDN]` | MDN: URL, history, storage APIs — https://developer.mozilla.org/ |
 | `[VITE]` | Vite: code splitting and module graph — https://vite.dev/guide/ |
-| `[RTL]` | Testing Library: guiding principles — https://testing-library.com/docs/queries/about |
+| `[ICU]` | Unicode ICU message format — https://unicode-org.github.io/icu/userguide/format_parse/messages/ |

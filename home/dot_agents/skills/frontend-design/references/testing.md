@@ -162,7 +162,7 @@ it('shows a retryable error when payment fails', async () => {
 
 Rules that keep this layer honest:
 
-- **Query by role and accessible name**, then by label/text; `data-testid` is the last resort, and `container.querySelector` is not a query.
+- **Query by role and accessible name**, then by label/text; `data-testid` is the last resort, and `container.querySelector` is not a query. `[TL]`
 - **`userEvent`, not `fireEvent`.** It models real input, focus and pointer sequences; `fireEvent` skips the interactions that fail for users.
 - **Await the assertion, not the render.** `findBy*` / `waitFor` with a real condition; a `setTimeout` in a test is a race with your own app.
 - **Wrap the providers the app wraps** — router, query client, theme, i18n. That is the composition the test exists for.
