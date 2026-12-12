@@ -1,6 +1,6 @@
 ---
 name: golang-dev
-description: "Produces Go that survives review and scale: documented APIs, branchable errors, leak-free concurrency, hardened services, fast hot paths, and gates that catch what the compiler cannot. Use for Go code/review, package and module layout, goroutines and races, HTTP/gRPC/SQL services, tests (table-driven/fuzz/race), performance and GC, security, CI and release images. Not for shell or CI work with no Go source, another language's toolchain, CRD/reconcile semantics (k8s-operator), or a Go toolchain upgrade. 中文：写/审 Go、包与模块设计、并发与竞态、HTTP/gRPC/SQL 服务、测试与 fuzz、性能与 GC、安全、CI 与发布。"
+description: "Produces Go that survives review and scale: documented APIs, branchable errors, leak-free concurrency, hardened services, fast hot paths, and gates that catch what the compiler cannot. Use when writing or reviewing Go; laying out modules and packages; debugging goroutines, races or leaks with pprof; building HTTP/gRPC/SQL services (chi, gin, connect, sqlc); writing table-driven or fuzz tests; or wiring CI and release images. Not for shell or CI work with no Go source, another language's toolchain, CRD/reconcile semantics (k8s-operator), or a Go toolchain upgrade. 中文：写/审 Go、模块设计、并发与竞态、HTTP/gRPC/SQL 服务、测试与 fuzz、性能与 GC、安全、CI 与发布。"
 license: MIT
 metadata:
   version: "2.0.0"

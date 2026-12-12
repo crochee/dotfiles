@@ -1,6 +1,6 @@
 ---
 name: rust-dev
-description: "Produces idiomatic, sound Rust that survives review and scales. Use for Rust code/review, large workspaces & compile times, borrow/lifetime/type design, async/Tokio, HTTP/gRPC/SQLx services, performance/memory, security (auth/secrets/input trust), unsafe/FFI, test strategy (unit/integration/E2E/contract/fuzz/load/chaos), or release rails (compat matrix, smoke, canary/rollback). Not for shell/YAML-only CI, non-Rust toolchains, or code-free conceptual questions. 中文：写/审 Rust、大工程/编译优化、借用/类型、async/并发、服务/SQLx、性能/内存、安全（认证/密钥/输入信任）、unsafe/FFI、测试策略、发布门禁。"
+description: "Produces idiomatic, sound Rust that survives review and scales. Use when writing or reviewing Rust; taming Cargo workspaces and compile times; fixing clippy or borrow/lifetime/type errors; building async/Tokio, axum/tonic or SQLx services; profiling memory; auditing unsafe/FFI; designing a test strategy (unit/integration/contract/fuzz/load/chaos); or shipping with a compat matrix, smoke gate, canary and rollback. Not for shell/YAML-only CI, non-Rust toolchains, CRD/reconcile semantics (k8s-operator), or code-free conceptual questions. 中文：写/审 Rust、Cargo/编译优化、借用/类型、async/并发、服务/SQLx、性能/内存、安全、unsafe/FFI、测试策略、发布门禁。"
 license: MIT
 metadata:
   version: "2.3.0"

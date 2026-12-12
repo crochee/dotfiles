@@ -1,6 +1,6 @@
 ---
 name: frontend-design
-description: "Produces a screen a user can finish a job on and a frontend that survives scale: flows and five-state coverage, a token-driven visual system, strict TypeScript boundaries, state and data architecture, the testing trophy, WCAG 2.2 AA engineering, performance budgets, and rubric-scored audits. Use when planning UX, building a design system or component library, implementing React/Next apps, choosing a test layer, fixing a templated or inaccessible UI, or reviewing a large TypeScript codebase. Not for backend or API contracts, throwaway UI variants, or formal conformance statements (VPAT/ACR). 中文：UX 流程、设计系统、组件实现、状态与数据架构、前端测试抉择、可访问性、性能预算、界面审计。"
+description: "Produces a screen a user can finish a job on and a frontend that survives scale: flow and five-state coverage, a token-driven visual system, strict TypeScript, state and data architecture, the testing trophy, WCAG 2.2 AA, performance budgets and scored audits. Use when planning UX, building a design system or component library with Tailwind or CSS, implementing React/Next/Vite apps, choosing a test layer (Vitest, Testing Library, Playwright), fixing a templated or inaccessible UI, auditing accessibility, or reviewing a large TypeScript codebase. Not for backend or API contracts, or formal conformance statements (VPAT/ACR). 中文：UX 流程、设计系统、组件实现、状态与数据架构、前端测试抉择、可访问性、性能预算、界面审计。"
 license: MIT
 metadata:
   version: "2.1.0"

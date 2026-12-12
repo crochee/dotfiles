@@ -1,6 +1,6 @@
 ---
 name: python-dev
-description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers or mutation testing; shipping a FastAPI/Django service or a uv library; or diagnosing type, async, data, performance or security problems. Not for other toolchains. 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、uv 打包。"
+description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers or mutation testing; building a FastAPI/Django/SQLAlchemy service or a pydantic boundary; shipping a uv library or container; or diagnosing type, asyncio, data, performance or security problems. Not for other toolchains or HTTP contract design (api-design). 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、SQLAlchemy、uv 打包。"
 license: MIT
 metadata:
   version: "2.1.0"

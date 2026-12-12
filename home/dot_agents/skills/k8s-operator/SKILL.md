@@ -1,6 +1,6 @@
 ---
 name: k8s-operator
-description: "Delivers a Kubernetes operator that converges on every run: structural CRDs, level-triggered reconcile, safe finalizers, least-privilege RBAC, envtest/kind/chaos-proven behaviour, and an upgrade path that keeps stored objects readable. Use when writing, reviewing, testing, debugging, or shipping a controller (Go/kubebuilder or Rust/kube-rs), or designing a CRD API. Not for cluster administration, Helm-only chart work, or RBAC escalation auditing. 中文：写/审 controller、CRD/版本/转换、reconcile、finalizer、RBAC、envtest/kind/混沌测试、升级与发布。"
+description: "Delivers a Kubernetes operator that converges on every run: structural CRDs, level-triggered reconcile, safe finalizers, least-privilege RBAC, envtest/kind/chaos-proven behaviour, and an upgrade path that keeps stored objects readable. Use when writing, reviewing, testing, debugging, or shipping a controller (kubebuilder/controller-runtime or kube-rs), designing a CRD API, adding a webhook or conversion, or proving reconcile behaviour with envtest. Not for cluster administration, Helm-only chart work, or RBAC escalation auditing. 中文：写/审 controller、CRD/版本/转换、reconcile、finalizer、RBAC、envtest/kind/混沌测试、升级与发布。"
 license: MIT
 metadata:
   version: "2.0.0"
