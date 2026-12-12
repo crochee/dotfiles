@@ -18,4 +18,4 @@ local function iferr()
 	vim.cmd([[silent! normal! 3j]])
 end
 
-vim.keymap.set({ "i", "n" }, "<C-l>", iferr, { noremap = true, silent = true, buffer = true, desc = "iferr generate" })
+vim.keymap.set({ "i", "n" }, "<C-l>", iferr, { noremap = true, silent = true, buf = 0, desc = "iferr generate" })

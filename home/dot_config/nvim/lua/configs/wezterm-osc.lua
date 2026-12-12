@@ -110,11 +110,14 @@ end
 
 -- Emit one OSC 1337 SetUserVar (base64-encoded value); wrap in tmux passthrough.
 function M.emit(name, value)
+	if #vim.api.nvim_list_uis() == 0 then
+		return
+	end
 	local seq = ("\027]1337;SetUserVar=%s=%s\007"):format(name, vim.base64.encode(value))
 	if vim.env.TMUX then
 		seq = "\027Ptmux;\027" .. seq .. "\027\\"
 	end
-	vim.api.nvim_out_write(seq)
+	vim.api.nvim_ui_send(seq)
 end
 
 local function publish(active)

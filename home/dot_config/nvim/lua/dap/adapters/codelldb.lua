@@ -1,13 +1,15 @@
--- codelldb 适配器（mason 安装）；供 nvim-dap 与 rustaceanvim 共用
-local extension_path = vim.fn.expand("$MASON/packages/codelldb/extension")
-local codelldb_path = extension_path .. "/adapter/codelldb"
-local liblldb_path = ""
-if vim.uv.os_uname().sysname:find("Windows") then
-	liblldb_path = extension_path .. "lldb\\bin\\liblldb.dll"
+-- codelldb 适配器（mason 安装）；供 nvim-dap 与 rustaceanvim 共用。
+-- 直接拼 stdpath("data")，避免 mason.nvim 延迟加载前 $MASON 未设置。
+local extension_path = vim.fs.joinpath(vim.fn.stdpath("data"), "mason", "packages", "codelldb", "extension")
+local codelldb_path = vim.fs.joinpath(extension_path, "adapter", "codelldb")
+local liblldb_path
+if vim.fn.has("win32") == 1 then
+	codelldb_path = codelldb_path .. ".exe"
+	liblldb_path = vim.fs.joinpath(extension_path, "lldb", "bin", "liblldb.dll")
 elseif vim.fn.has("mac") == 1 then
-	liblldb_path = extension_path .. "lldb/lib/liblldb.dylib"
+	liblldb_path = vim.fs.joinpath(extension_path, "lldb", "lib", "liblldb.dylib")
 else
-	liblldb_path = extension_path .. "lldb/lib/liblldb.so"
+	liblldb_path = vim.fs.joinpath(extension_path, "lldb", "lib", "liblldb.so")
 end
 
 return {

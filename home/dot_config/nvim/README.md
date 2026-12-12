@@ -1,6 +1,8 @@
-# nvim (0.12+, lazy.nvim)
+# nvim (0.13+, lazy.nvim)
 
 Plugin specs in `lua/plugins/*.lua`. Loading is `defaults.lazy = true` with explicit `keys` / `event` / `cmd` / `ft` triggers; `<leader>fg/ff/fp/...` etc. are surfaced to wezterm via `lua/configs/wezterm-osc.lua` (OSC 1337 → `NVIM_KEYS`), so terminal-side key forwarding picks the right consumer.
+
+LSP: `neovim/nvim-lspconfig` provides upstream `lsp/*.lua` defaults enabled in `lua/plugins/lsp.lua`; local overrides live in native `after/lsp/*.lua`.
 
 Hand-rolled (not duplicated by any community plugin):
 - `lua/configs/wezterm-osc.lua` — OSC publisher (see wezterm `bindings.lua` `dispatch()`).

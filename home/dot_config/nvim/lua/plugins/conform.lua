@@ -1,10 +1,12 @@
 return {
 	"stevearc/conform.nvim",
+	event = "BufWritePre",
+	cmd = { "ConformInfo", "DiffFormat", "DiffFormatToggle" },
 	keys = {
 		{
 			"<leader>fm",
 			function()
-				require("conform").format({ async = true, lsp_fallback = true }, function(err)
+				require("conform").format({ async = true, lsp_format = "fallback" }, function(err)
 					if err then
 						vim.notify("format error: " .. tostring(err), vim.log.levels.WARN)
 					end
@@ -73,32 +75,37 @@ return {
 				return
 			end
 
-			local format = require("conform").format
-			local lines = vim.fn.system("git diff --unified=0 " .. vim.fn.expand("%:p")):gmatch("[^\n\r]+")
+			local file = vim.api.nvim_buf_get_name(0)
+			local dir = vim.fs.dirname(file)
+			local diff_lines = vim.fn.systemlist({ "git", "-C", dir, "diff", "--unified=0", "--", file })
+			if vim.v.shell_error ~= 0 then
+				return
+			end
+
 			local ranges = {}
-			for line in lines do
-				if line:find("^@@") then
-					local line_nums = line:match("%+.- ")
-					if line_nums:find(",") then
-						local _, _, first, second = line_nums:find("(%d+),(%d+)")
-						table.insert(ranges, {
-							start = { tonumber(first), 0 },
-							["end"] = { tonumber(first) + tonumber(second) - 1, 0 },
-						})
-					else
-						local first = tonumber(line_nums:match("%d+"))
+			for _, line in ipairs(diff_lines) do
+				local start_s, count_s = line:match("^@@ %-%d+,?%d* %+(%d+),?(%d*) @@")
+				if start_s then
+					local first = tonumber(start_s)
+					local count = count_s ~= "" and tonumber(count_s) or 1
+					if count > 0 then
+						local last = first + count - 1
+						local end_line = vim.api.nvim_buf_get_lines(0, last - 1, last, true)[1] or ""
 						table.insert(ranges, {
 							start = { first, 0 },
-							["end"] = { first + 1, 0 },
+							["end"] = { last, #end_line },
 						})
 					end
 				end
 			end
-			for _, range in pairs(ranges) do
+
+			-- Format bottom-up so earlier edits do not shift subsequent hunk line numbers.
+			local format = require("conform").format
+			for i = #ranges, 1, -1 do
 				format({
-					lsp_fallback = true,
+					lsp_format = "fallback",
 					timeout_ms = 500,
-					range = range,
+					range = ranges[i],
 				})
 			end
 		end

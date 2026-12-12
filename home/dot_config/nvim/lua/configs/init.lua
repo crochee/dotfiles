@@ -12,9 +12,10 @@ if not vim.uv.fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
--- project.nvim still calls vim.lsp.buf_get_clients (removed in 0.13). Forward.
-vim.lsp.buf_get_clients = function(opts)
-	return vim.lsp.get_clients(opts or {})
+-- nvim-dap-go still calls vim.lsp.buf_get_clients (removed in 0.13). Forward with
+-- the original signature: buf_get_clients(bufnr?) -> get_clients({ bufnr = bufnr or 0 }).
+vim.lsp.buf_get_clients = function(bufnr)
+	return vim.lsp.get_clients({ bufnr = bufnr or 0 })
 end
 
 require("configs.options")

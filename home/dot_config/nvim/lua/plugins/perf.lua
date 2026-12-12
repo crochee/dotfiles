@@ -18,7 +18,7 @@ return {
 	},
 	{
 		"folke/trouble.nvim",
-		dependencies = { "nvim-tree/nvim-web-devicons" },
+		dependencies = { "nvim-tree/nvim-web-devicons", "folke/todo-comments.nvim" },
 		cmd = "Trouble",
 		keys = {
 			{
@@ -97,6 +97,10 @@ return {
 					},
 				},
 				get = function(cb, ctx)
+					local Config = require("todo-comments.config")
+					if not Config.loaded then
+						Config._setup()
+					end
 					local Search = require("todo-comments.search")
 					local Item = require("trouble.item")
 					local markers = require("configs.root_markers")
