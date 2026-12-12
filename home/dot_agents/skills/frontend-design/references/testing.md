@@ -1,0 +1,325 @@
+**Load this reference when:** choosing a test layer for a frontend change, writing component or integration tests, setting up Vitest browser mode or MSW, deciding whether a case belongs in E2E, wiring visual/a11y/contract tests, or fixing a flaky suite.
+
+## Contents
+
+- [The trophy, not the pyramid](#the-trophy-not-the-pyramid)
+- [The decision table: defect to layer](#the-decision-table-defect-to-layer)
+- [Layer 0: types and lint](#layer-0-types-and-lint)
+- [Unit: pure logic only](#unit-pure-logic-only)
+- [Integration: the main body](#integration-the-main-body)
+- [Network at the boundary: MSW](#network-at-the-boundary-msw)
+- [Visual regression](#visual-regression)
+- [E2E: the money path](#e2e-the-money-path)
+- [Contract tests](#contract-tests)
+- [Accessibility tests](#accessibility-tests)
+- [Type tests](#type-tests)
+- [Micro-frontend boundaries](#micro-frontend-boundaries)
+- [What not to test](#what-not-to-test)
+- [CI tiers and path triggers](#ci-tiers-and-path-triggers)
+- [Flake policy](#flake-policy)
+- [Command reference](#command-reference)
+
+## The trophy, not the pyramid
+
+Backend pyramids are shaped by dense logic. Frontend defects concentrate in **composition**: a hook that passes alone fails once a Router, a Theme provider and a query client wrap it; a component that renders passes until its empty state meets a stale cache. The budget therefore moves up:
+
+> **static analysis at the base, integration as the body (~60–80% of the suite), a thin E2E top, unit tests for the pure-logic slice.**
+
+The operating rule: **push each defect to the cheapest layer that can actually catch it.** A currency-rounding rule belongs in a unit test. "The checkout page renders the error state when the payment API 500s, with the retry button focused" belongs in an integration test. Only "sign in → add to cart → pay" deserves a browser E2E.
+
+A test on the wrong layer is worse than none: it is green while the real composition fails.
+
+## The decision table: defect to layer
+
+| Defect class | Owning layer | Tool | Why there |
+|---|---|---|---|
+| Wrong shape, typo, missing case | Static | `tsc --noEmit` (TS 7), ESLint type-aware | Zero runtime cost; catches what a unit test would |
+| Rounding, formatting, parsing, reducer transition | Unit | Vitest | Pure in/out, no DOM |
+| Component renders, state changes, user interaction | Integration | Vitest browser mode + Testing Library | Real DOM, real events, real focus |
+| Hook + provider + router together | Integration | `renderHook` inside the real provider tree | The composition is the risk |
+| Request/response handling, serialization, error paths | Integration | MSW at the network boundary | The wiring executes; a module mock skips it |
+| Layout, colour, spacing, z-index collapse | Visual | Storybook + screenshot diff | Pixel truth no assertion describes |
+| Money path across pages and auth | E2E | Playwright | Only a real browser proves the journey |
+| API field renamed by a backend team | Contract | Pact | Neither side's tests see the other |
+| Contrast, focus, announcements, keyboard | Accessibility | axe + keyboard walk | Machine-checkable subset + human path |
+| Public type contract narrowed | Type test | `tsd` / `expectTypeOf` | Compilation succeeds either way |
+| Remote fails to load in the host shell | Cross-boundary E2E | Playwright against the host | Each remote's tests pass in isolation |
+
+## Layer 0: types and lint
+
+The cheapest defect interception a frontend has, and the one most often weakened.
+
+```jsonc
+// tsconfig.base.json — non-negotiable
+{
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "moduleResolution": "bundler",
+    "skipLibCheck": false
+  }
+}
+```
+
+- **`strict` plus `noUncheckedIndexedAccess`** removes the two most common runtime `undefined` classes; `exactOptionalPropertyTypes` stops `{ a: undefined }` from passing as `{ a?: T }`.
+- **Type-aware ESLint** (`typescript-eslint` with project service) is what catches `await` on a non-promise, floating promises, and `any` leaking through a generic.
+- **TS 7 (`tsc`, the native compiler)** is the current major; it type-checks far faster, so the "too slow to run on every save" excuse is gone. Pin the compiler per repo; a mixed toolchain produces different diagnostics.
+- **CI runs it, not just the editor.** `tsc --noEmit` in the gate; an editor-only check is a suggestion.
+
+## Unit: pure logic only
+
+Vitest, no DOM, no providers.
+
+```ts
+import { describe, expect, it } from 'vitest'
+import { formatMoney, parseAmount } from './money'
+
+describe('formatMoney', () => {
+  it('rounds half away from zero at the cent', () => {
+    expect(formatMoney(1.005, 'USD')).toBe('$1.01')
+  })
+  it('rejects a negative quantity', () => {
+    expect(() => parseAmount('-1')).toThrowError(/quantity/)
+  })
+})
+```
+
+Write a unit test when the function is **pure, deterministic, and has branch logic worth naming**. Do not write one for:
+
+- a presentational component (its risk is composition — integration),
+- a hook that needs a provider to run (`renderHook` inside the real tree is an integration test; outside it, you are testing a fiction),
+- a one-line mapper that `tsc` already proves.
+
+`renderHook` from Testing Library is fine — **when it wraps the same providers the app uses.** A hook tested bare and a hook tested in place are different claims; only the second one ships.
+
+## Integration: the main body
+
+Render a real subtree in a real browser, drive it like a user, intercept only the network.
+
+```ts
+// vitest.config.ts
+import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({
+  plugins: [react()],
+  test: {
+    browser: {
+      enabled: true,
+      provider: 'playwright',
+      headless: true,
+      instances: [{ browser: 'chromium' }],
+    },
+    setupFiles: ['./test/setup.ts'],
+    restoreMocks: true,
+  },
+})
+```
+
+```tsx
+// test/setup.ts — MSW for both node and browser mode
+import { afterAll, afterEach, beforeAll } from 'vitest'
+import { setupServer } from 'msw/node'
+import { handlers } from '../src/mocks/handlers'
+
+export const server = setupServer(...handlers)
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => server.resetHandlers())
+afterAll(() => server.close())
+```
+
+```tsx
+// checkout.test.tsx — providers are part of the test, not an afterthought
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
+
+function renderApp(ui: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/checkout']}>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+it('shows a retryable error when payment fails', async () => {
+  server.use(http.post('/api/pay', () => HttpResponse.json({ error: 'declined' }, { status: 500 })))
+  renderApp(<Checkout />)
+
+  await userEvent.click(screen.getByRole('button', { name: /pay/i }))
+
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(/try again/i)
+  expect(screen.getByRole('button', { name: /retry/i })).toHaveFocus()
+})
+```
+
+Rules that keep this layer honest:
+
+- **Query by role and accessible name**, then by label/text; `data-testid` is the last resort, and `container.querySelector` is not a query.
+- **`userEvent`, not `fireEvent`.** It models real input, focus and pointer sequences; `fireEvent` skips the interactions that fail for users.
+- **Await the assertion, not the render.** `findBy*` / `waitFor` with a real condition; a `setTimeout` in a test is a race with your own app.
+- **Wrap the providers the app wraps** — router, query client, theme, i18n. That is the composition the test exists for.
+- **Browser mode over jsdom** when the component uses layout, `IntersectionObserver`, real focus, CSS, or drag. jsdom implements no layout: `getBoundingClientRect` is zero, and a passing test proves nothing about what renders. `[VITEST]`
+- **One behaviour per test**, named after the behaviour ("shows a retryable error"), not the implementation ("calls setError").
+
+## Network at the boundary: MSW
+
+`vi.mock('./api')` replaces the module, so the request building, the JSON shape, the status handling and the error mapping never run — exactly the wiring most likely to be wrong. MSW intercepts at the HTTP layer; the component's real client code executes against a fake server. `[MSW]`
+
+```ts
+// src/mocks/handlers.ts
+import { http, HttpResponse } from 'msw'
+
+export const handlers = [
+  http.get('/api/cart', () => HttpResponse.json({ items: [], total: 0 })),
+  http.post('/api/checkout', async ({ request }) => {
+    const body = await request.json()
+    if (!body) return HttpResponse.json({ error: 'empty' }, { status: 400 })
+    return HttpResponse.json({ orderId: 'ord_1' }, { status: 201 })
+  }),
+]
+```
+
+- **`onUnhandledRequest: 'error'`** turns an unmocked call into a failure instead of a real network request in CI.
+- **Override per test** with `server.use(...)`; reset afterwards so one test's failure mode never leaks into the next.
+- **The same handlers power Storybook and the dev server**, so the fake data is one definition, not three.
+- **MSW does not validate the contract** — it validates the frontend's behaviour *given* a response. That is what Pact is for.
+
+## Visual regression
+
+Screenshots catch what assertions cannot: a clipped label, a collapsed grid, a z-index accident, a token regression.
+
+- **Cover the design system's core components and the key page states**, not every story. Screenshot suites rot at the edges and cost real time to maintain. `[SB]`
+- **Storybook stories are the fixtures**; the Vitest addon or Chromatic takes the screenshots; Playwright's `expect(page).toHaveScreenshot()` covers page-level states the component harness cannot.
+- **Commit the baselines** (or upload them to the hosted service). A baseline that lives only on one developer's machine guarantees "passes locally, fails in CI".
+- **Determinism first:** fixed viewport, frozen clock, disabled animations, stable fonts, seeded data. A screenshot test that flakes on font loading trains the team to ignore it.
+- **Review the diff, do not bulk-accept it.** The value is in the human look at the changed pixels.
+
+## E2E: the money path
+
+Playwright is the default for large suites: cross-browser, parallel workers, trace viewer, first-class CI. Cypress remains pleasant to debug but costs more CPU per test at scale.
+
+```ts
+// e2e/checkout.spec.ts
+import { expect, test } from '@playwright/test'
+
+test('a signed-in user can pay', async ({ page, request }) => {
+  const res = await request.post('/api/test/seed', { data: { plan: 'pro' } })
+  expect(res.ok()).toBeTruthy()
+
+  await page.goto('/checkout')
+  await page.getByRole('button', { name: /pay/i }).click()
+  await expect(page.getByRole('heading', { name: /thank you/i })).toBeVisible()
+})
+```
+
+- **Seed through the API**, not by clicking through the UI; a setup that uses the UI doubles the runtime and fails for the wrong reason.
+- **Authenticate once, reuse `storageState`**; signing in through the form in every test is the most common E2E tax.
+- **Never `waitForTimeout`.** Playwright auto-waits on actionability; assert on a user-visible condition.
+- **Path-trigger the job** (`src/`, routes, API client, auth) and run the full matrix nightly. E2E on every PR for a docs change is pure cost.
+- **Shard in CI** (`--shard=1/4`) and keep traces on failure; a trace is the debugging artifact, not a rerun.
+- **Count them.** A suite of dozens of revenue journeys is credible; hundreds of E2E tests is an integration suite paying browser prices.
+
+## Contract tests
+
+MSW models *what the frontend thinks the API returns*. Pact checks *whether the provider actually does*.
+
+| Need | Tool |
+|---|---|
+| Component behaviour under a given response | MSW |
+| Two teams deploy independently and a field rename must fail a build | Pact (`@pact-foundation/pact`) |
+| One provider, no separate consumer team | schema + golden fixtures at the boundary |
+
+The flow: the consumer test records interactions into a pact file, publishes to a broker tagged with the branch, the provider's CI verifies every pact for that branch, and the release gate calls `can-i-deploy`. It is worth the machinery exactly when a backend can ship a breaking change without running your tests — not before.
+
+## Accessibility tests
+
+Two mechanisms, neither sufficient alone:
+
+- **axe** (via `@axe-core/playwright`, or `vitest-axe` in integration tests) catches a subset of WCAG: missing names, bad ARIA, contrast on simple backgrounds, duplicate ids.
+- **A keyboard walk** catches the rest: focus order, focus trapping in dialogs, focus return, skip links, custom widgets that look right and behave wrong.
+
+**Baseline ratchet:** a legacy app has violations. Record the current set, fail the build only on **new** ones, and burn the baseline down on a schedule. A gate that is always red gets bypassed, and then there is no gate.
+
+```ts
+const results = await new AxeBuilder({ page }).analyze()
+const known = new Set(JSON.parse(await readFile('a11y-baseline.json', 'utf8')))
+const added = results.violations.filter((v) => !known.has(v.id))
+expect(added).toEqual([])
+```
+
+## Type tests
+
+`tsc` proves the code compiles. It does not prove that a **public type stayed usable**: a generic can be narrowed, a parameter made required, an overload removed, and consumers break at their next install.
+
+`tsd` asserts the contract directly:
+
+```ts
+import { expectTypeOf } from 'tsd'
+import type { ButtonProps } from '../src'
+
+expectTypeOf<ButtonProps['variant']>().toEqualTypeOf<'primary' | 'secondary' | 'ghost'>()
+// @ts-expect-error — `size` must not accept arbitrary strings
+const bad: ButtonProps = { size: 'huge' }
+```
+
+Use it for a component library or a package another team imports. Inside one app, `tsc` plus a reviewed `index.ts` is enough.
+
+## Micro-frontend boundaries
+
+Module Federation moves failure to the seams: a remote's entry moves, an event payload changes, its CSS leaks into the host. Each remote's own suite is green while the host is broken.
+
+- **Every remote runs standalone** (its own dev server, its own integration tests, its own E2E for its journeys) — a remote that only works inside the host cannot be developed or tested independently.
+- **Keep a small cross-boundary Playwright suite**: the host loads each remote, the theme applies, one event crosses the boundary, and a remote failure degrades to a visible error rather than a blank region.
+- **Version the shared contract** (module federation shared deps and the event payloads) and treat a change as an API change with a contract test.
+
+## What not to test
+
+- **That a component renders** with no assertion about behaviour — `expect(container).toBeTruthy()` is a smoke test for the test runner.
+- **Implementation details** — internal state names, call counts of a hook you own, CSS classes (`toHaveClass('mt-4')` pins the styling approach, not the design).
+- **Third-party libraries** — React, the router, the design system underneath you.
+- **Snapshot tests of whole component trees** — they fail on every unrelated change and get accepted blindly. (Screenshot diffing is the deliberate, scoped version of this.)
+- **Every branch of a presentational component** to raise coverage. Coverage is a map of what ran, not a measure of confidence.
+
+## CI tiers and path triggers
+
+| Tier | Runs | Budget |
+|---|---|---|
+| **Local / pre-commit** | `tsc --noEmit` on affected packages, ESLint on staged files, unit tests | seconds |
+| **Every PR** | full type-check, lint, Vitest unit **+ integration**, axe baseline diff, visual tests for changed components | < 10 min |
+| **Merge / nightly** | Playwright E2E (sharded), full visual regression, Pact verification, dependency audit | < 30 min |
+| **Pre-release** | cross-browser E2E (Chromium/Firefox/WebKit), manual assistive-technology spot check, bundle budget check | nightly or manual |
+
+Path filters in the workflow do the rest: `src/**`, route config, auth, API client trigger E2E; docs and pure-style changes skip it. A full E2E run on a README edit is the fastest way to make people ignore CI.
+
+## Flake policy
+
+Frontend E2E is intrinsically timing-sensitive; the answer is isolation, not retries.
+
+- **Quarantine** a flaky test (`test.fixme` in a `quarantine/` project or a tag the gate excludes) with a linked issue, an owner, and a fix date.
+- **Never** "rerun until green" as a habit. `retries: 1` in CI is acceptable to absorb infrastructure noise; using it to mask an app race turns the signal off for everyone.
+- **A flake is a finding**: the same race that made the test fail will, under load, make the page fail for a user.
+
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `tsc --noEmit` | full type gate; TS 7 is fast enough for every PR |
+| `eslint . --max-warnings 0` | lint gate, type-aware rules included |
+| `vitest` | unit + integration (browser mode per config) |
+| `vitest --project=unit` / `--project=browser` | split projects when both exist |
+| `vitest --coverage` | coverage map; not a target |
+| `vitest --ui` | debug a failing component test interactively |
+| `storybook dev` / `storybook build` | component workbench and static build for visual tests |
+| `playwright test` | E2E |
+| `playwright test --shard=1/4` | CI sharding |
+| `playwright show-trace trace.zip` | debug a failed run |
+| `npx @axe-core/cli http://127.0.0.1:3000` | surface scan without a test harness |
+| `tsd` | type-contract assertions |

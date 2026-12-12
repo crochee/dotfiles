@@ -487,7 +487,12 @@ export function useForm<T extends FormValues>(
 
 ## Memoisation
 
-**Memoise only after a measured re-render.** Use the React DevTools Profiler,
+**With React Compiler enabled, write the plain component and stop.** The
+compiler inserts the `useMemo`/`useCallback`/`memo` this section describes.
+Keep a manual memo only for a case a profile shows the compiler missed — and
+then scope the exception (`"use no memo"`) rather than memoising the tree.
+
+**Without the compiler: memoise only after a measured re-render.** Use the React DevTools Profiler,
 or a render counter, to find the component that actually re-renders often and
 the computation that actually costs time. `useMemo` and `useCallback` are not
 free: they add dependency-array bookkeeping and a new closure identity to

@@ -5,7 +5,6 @@
 - [Scoring model](#scoring-model)
 - [The 10 visual dimensions](#the-10-visual-dimensions)
 - [The 6 UX dimensions](#the-6-ux-dimensions)
-- [Combined score and verdict](#combined-score-and-verdict)
 - [Accessibility: WCAG 2.2 AA targets](#accessibility-wcag-22-aa-targets)
 - [AI-slop indicators](#ai-slop-indicators)
 - [Structural AI-slop](#structural-ai-slop)
@@ -402,8 +401,9 @@ and, when a test is planned, `usability-test.md` (from
 
 1. Confirm the UX spec exists. Tokens without flows produce a system for
    screens nobody has specified; if `flows.md` and `wireframes.md` are
-   missing, run Mode 0 first. Then scan the stylesheets, Tailwind config,
-   CSS-in-JS theme files and existing token files for patterns already in use.
+   missing, run Mode 0 first. Then scan the stylesheets, the Tailwind 4
+   `@theme` block (or a legacy `tailwind.config`), CSS-in-JS theme files and
+   existing token files for patterns already in use.
 2. Extract colours, typography, spacing, radii, shadows, breakpoints and
    durations.
 3. *Optional* — look at comparable products using whatever reference material
@@ -491,7 +491,9 @@ npx @axe-core/cli http://127.0.0.1:8000/ --exit
 npx lighthouse http://127.0.0.1:8000/ --only-categories=accessibility \
   --output json --output-path=./lighthouse-accessibility.json
 
-# 5. performance budget: CLS and LCP
+# 5. performance budget in the lab: LCP, CLS and TBT
+#    (Lighthouse does not measure INP — that number comes from field data,
+#    so pair this with the RUM check in the performance reference)
 npx lighthouse http://127.0.0.1:8000/ --only-categories=performance \
   --output json --output-path=./lighthouse-performance.json
 

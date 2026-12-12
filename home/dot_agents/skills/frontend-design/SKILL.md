@@ -1,151 +1,199 @@
 ---
 name: frontend-design
-description: "Produces a screen a user can finish a job on: flows and five-state coverage, a token-driven visual system, accessible React, and rubric-scored audits. Use when planning UX flows, building a design system, fixing a templated UI, or auditing an interface against the visual and UX rubrics. Not for backend or API work, throwaway UI variants, or formal conformance statements (VPAT/ACR). 中文：UX 流程、设计系统、页面实现、界面打分审计。"
+description: "Produces a screen a user can finish a job on and a frontend that survives scale: flows and five-state coverage, a token-driven visual system, strict TypeScript boundaries, state and data architecture, the testing trophy, WCAG 2.2 AA engineering, performance budgets, and rubric-scored audits. Use when planning UX, building a design system or component library, implementing React/Next apps, choosing a test layer, fixing a templated or inaccessible UI, or reviewing a large TypeScript codebase. Not for backend or API contracts, throwaway UI variants, or formal conformance statements (VPAT/ACR). 中文：UX 流程、设计系统、组件实现、状态与数据架构、前端测试抉择、可访问性、性能预算、界面审计。"
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "2.0.0"
 ---
 
-# Frontend Design
+# Frontend Design & Engineering
 
-Produces a screen a user can finish a job on, and an interface that survives measurement: flows and state coverage first, a token-driven visual system second, accessible implementation third. Every quality claim carries evidence — a contrast ratio, a scan output, a screenshot of the real rendered surface.
+Two failure modes ship broken products. A screen nobody can finish a job on, and a codebase that renders that screen but cannot be changed without breaking it. This skill covers both: **design evidence** (flows, tokens, audit scores) and **engineering evidence** (types, boundaries, tests, budgets) for every claim.
+
+The risk profile differs from backend work. In Rust or Go the compiler removes whole classes of defects; here it does not. A `useAuth` hook that passes alone can fail once a Router and a Theme provider wrap it. **The defect lives in the composition**, which is why the test budget moves up a layer, and why static types plus a real browser carry more weight than a thick unit suite.
 
 ## When to Use
 
 Name the mode before starting; the deliverable differs.
 
-- **UX** — plan a page or flow: user, job, journey, the five states, information architecture, wireframe specs. Needs no running surface and no code: the output is a spec an implementer can build from without coming back with questions.
-- **Generate** — visual system and implementation: direction, token set, composed components, preview.
-- **Audit** — score an existing interface on the visual rubric (10 dimensions) *and* the UX rubric (6 dimensions), then rank the fixes.
-- **AI-slop** — find generic interface patterns, structural or stylistic, and name the concrete alternative for each.
+| Mode | You produce |
+|---|---|
+| **UX** | user, job, journey, five states, IA, wireframe specs — no runtime needed |
+| **Generate** | direction, tokens, composed components, preview, with engineering defaults applied |
+| **Build** | a feature: rendering model, state placement, data layer, components, tests |
+| **Review** | a codebase: type boundaries, state, test layers, a11y, performance, security |
+| **Audit** | a scored interface: 10 visual dimensions, 6 UX dimensions, ranked fixes |
+| **AI-slop** | generic patterns found and replaced, structural or stylistic |
 
-Audit and AI-slop need a surface that can be observed: render it, or work from source and mark the visual dimensions `not scored`. The UX dimensions can be scored from source, because flows and states live in the code. A formal conformance claim (VPAT/ACR, procurement) is a different job — this skill produces design evidence, not a legal statement. Exploring what a UI should look like by building throwaway variants is separate work: build the variants, throw them away, and bring back what they taught; this skill's deliverable is the one surface that ships, with tokens and five states, and a mockup never satisfies its verification.
+Audit and AI-slop need an observable surface: render it, or mark visual dimensions `not scored`. A formal conformance claim (VPAT/ACR) is a different job. Throwaway UI variants are separate work: build them, throw them away, keep what they taught.
 
 ## Workflow
 
-1. **Map product context.** Who the user is, the job they are hiring this screen for, the signal that the job succeeded, and the binding constraint (deadline, platform, a field the backend cannot supply). → `references/ux-flows.md`
-   *Exit criterion:* one sentence names who completes what, where, and how you would know it worked.
-2. **Model flows and states.** Draw the main journey, then walk the state matrix: empty, loading, error, partial, no-permission. Decide per screen whether a state is implemented or deliberately out of scope. → `references/ux-flows.md`
-   *Exit criterion:* every screen's five states have an owner — an implementation, an explicit "not applicable, because …", or a recorded gap.
-3. **Information architecture and wireframes.** Navigation structure, page inventory, and a wireframe spec per screen: content priority, primary action, secondary actions, responsive collapse, states. → `references/ia-wireframes.md`
-   *Exit criterion:* an implementer can build the screen from the spec without asking what dominates, what the action is, or what happens while it loads.
-4. **Visual direction and token set (Generate).** Write one sentence naming the direction, the audience and the one thing the user should remember; choose exactly one direction. Then write `design-tokens.json` as the single source of truth. → `references/design-tokens.md`
-   *Exit criterion:* every colour, size, spacing value, radius, shadow and duration the UI uses resolves to a token, and the CSS matches the JSON.
-5. **Compose and implement.** Apply the type scale, colour roles and spacing scale to the real components; implement the states the spec declared — a state that exists only in the spec is not implemented. → `references/react-patterns.md`
-   *Exit criterion:* the primary surface renders at every declared breakpoint in both themes, with motion removed for users who ask for it, and every declared state is reachable in the build.
-6. **Verify.** Contrast over the declared pairs, the automated accessibility scan, keyboard walk-through, reduced-motion, the performance measurement, and the UX checks (five states reachable, error copy actionable, form errors located at the field, keyboard path complete). → `references/design-audit.md`
-   *Exit criterion:* every check ran and its output is recorded; a check that could not run is recorded as *not run*, never as a pass.
-7. **Deliver.** Produce the artefact set for the mode and attach the evidence. → `## Output Contract`
-   *Exit criterion:* the artefact set for the mode is complete and every claim points at a file, a measurement or a command output.
+1. **Map product context and the rendering model.** Who completes what, and where it runs: server-rendered, static, client-only, or mixed. *Exit:* one sentence names the user, the job, the success signal, and the rendering model. → [ux-flows.md](references/ux-flows.md), [architecture-and-state.md](references/architecture-and-state.md)
+2. **Model flows and five states.** Journey, then per screen: empty, loading, error, partial, no-permission. *Exit:* every state has an owner — implemented, explicitly out of scope with a reason, or a recorded gap. → [ux-flows.md](references/ux-flows.md)
+3. **IA and wireframes.** Navigation, page inventory, one spec per screen: content priority, primary action, responsive collapse, states. *Exit:* an implementer builds without asking what dominates or what happens while loading. → [ia-wireframes.md](references/ia-wireframes.md)
+4. **Type and module boundaries first.** `strict` on, boundary schemas at every I/O edge, exported types treated as contracts. *Exit:* `tsc --noEmit` clean, no `any` in new code, every external payload parsed. → [typescript-discipline.md](references/typescript-discipline.md)
+5. **Place state and data deliberately.** Server state in the query cache, URL state in the URL, form state in the form, UI state local; no duplicated source. *Exit:* a table names each piece of state, its owner, and its lifetime. → [architecture-and-state.md](references/architecture-and-state.md)
+6. **Visual direction and tokens.** One direction, `design-tokens.json` as the single source, components consume custom properties only. *Exit:* every colour, size, spacing, radius, shadow and duration resolves to a token; CSS matches JSON. → [design-tokens.md](references/design-tokens.md)
+7. **Compose and implement accessibly.** Semantic elements first, focus managed, reduced motion honoured, states reachable in the build. *Exit:* keyboard path complete, axe clean on the surface, every declared state reachable. → [react-patterns.md](references/react-patterns.md), [accessibility.md](references/accessibility.md)
+8. **Test at the cheapest layer that catches the defect.** Integration is the main body; unit only for pure logic; E2E only for revenue journeys. *Exit:* every risk names its owning layer, and no assertion of browser behaviour runs in jsdom. → [testing.md](references/testing.md)
+9. **Measure and ship.** Performance budget, error/RUM monitoring, CI gates, rollback. *Exit:* LCP/INP/CLS measured on a real build, budgets enforced in CI, release path written. → [performance.md](references/performance.md), [build-and-ci.md](references/build-and-ci.md), [shipping.md](references/shipping.md)
 
-## Design Direction and Composition
+## Quick Decisions
 
-### Hard floors
+| Decision | Default | Switch when |
+|---|---|---|
+| Rendering | Next.js App Router with server components for content routes | SPA on Vite when the product is a logged-in tool with no SEO story |
+| Data fetching | TanStack Query on the client; server components for first paint | plain `fetch` + `use` in RSC trees, or framework loaders |
+| Server state | query cache (single owner) | never copy it into `useState` or a global store |
+| URL state | search params (filters, tabs, pagination) | local state only if it must not survive refresh |
+| Client/UI state | component state, lifted minimally | Zustand/Jotai when several distant islands share it |
+| Form state | React Hook Form + schema resolver | native form + `useActionState` for simple mutations |
+| Styling | Tailwind 4 or CSS modules on the token layer | CSS-in-JS only with a measured need |
+| Component API | composition (`children`/slots) before props explosion | a variant prop when the design system has finite variants |
+| Memoisation | React Compiler enabled: write plain components | compiler absent, or a profile shows it missed: manual `memo` at that hotspot only |
+| Test layer | integration (Testing Library + MSW in a real browser) | unit for pure logic; E2E for the money path |
+| Type contract | exported types + `tsd` assertions | none — a public type without an assertion drifts |
 
-Pass/fail, not adjectives; they hold in every mode.
+| State kind | Owner | Survives |
+|---|---|---|
+| Server data | query cache (keys by resource + params) | navigation, refetch on focus |
+| URL | search params | reload, share, back button |
+| Form draft | form library, keyed by entity | navigation within the flow if declared |
+| Transient UI | component state | unmount |
+| App-wide preference | store + `localStorage` | sessions, hydrated carefully |
 
-- **WCAG 2.2 AA contrast and keyboard operability** — every rendered pair meets the ratio for its role; every control is keyboard-operable with a visible, unobscured focus state.
-- **`prefers-reduced-motion` honoured** — the opt-out is implemented, not promised.
-- **A named performance budget** — CLS ≤ 0.1 and LCP ≤ 2.5 s, measured rather than estimated.
-- **Functional equivalence** — restyling changes no behaviour; a component's contract is unchanged.
+## Hard Floors
+
+Pass/fail, not adjectives.
+
+- **WCAG 2.2 AA contrast and keyboard operability** — every rendered pair meets its ratio; every control is keyboard-operable with a visible, unobscured focus indicator.
+- **`prefers-reduced-motion` honoured** — implemented, not promised.
+- **Performance budget, measured** — LCP ≤ 2.5 s and CLS ≤ 0.1 in the lab on a mid-tier profile, INP ≤ 200 ms in field data; a budget nobody measures is a wish.
+- **Type discipline** — `strict`, no `any` in new code, external data parsed at the boundary.
+- **Functional equivalence** — restyling changes no behaviour; component contracts and their tests are unchanged.
 - **No clobbering of an existing token system** — extend it, or state the migration before replacing it.
 
-**One direction per screen.** Brutal minimal, editorial, industrial, luxury, playful, geometric, retro-futurist, soft organic, maximalist — pick one and execute it cleanly. Two directions on one screen read as indecision, not as range.
+**One direction per screen.** Brutal minimal, editorial, industrial, luxury, playful, geometric, retro-futurist, soft organic, maximalist — pick one and execute it cleanly. Two directions on one screen read as indecision.
 
 | Element | Rule |
 |---|---|
-| Typography | A distinctive display face with a readable body face, or a deliberate system stack; a scale of at least five steps, each a token; measure 45–75 characters |
-| Colour | One dominant field plus selective accents; the accent means one thing per screen (the primary action); status colours stay reserved for status |
-| Background | Atmosphere where it serves the content — a texture, a gradient, a surface shift — not decoration on every surface |
-| Layout | Break the grid where the composition gains hierarchy; whitespace is structure, not filler |
+| Typography | a distinctive display face with a readable body face, or a deliberate system stack; ≥5 tokenised steps; measure 45–75 characters |
+| Colour | one dominant field plus selective accents; the accent means one thing per screen; status colours reserved for status |
+| Background | atmosphere where it serves content — not decoration on every surface |
+| Layout | break the grid where composition gains hierarchy; whitespace is structure |
 
-Composition choices (asymmetry, overlap, offset) are free **only** where they cost no contrast, focus visibility or target size. A dramatic layout that fails the accessibility gate is a bug.
+Composition choices are free **only** where they cost no contrast, focus visibility or target size.
 
 ## Token System
 
-`design-tokens.json` is the single source of truth; the CSS custom properties are generated from it or checked against it, never where a value is first written. Components consume custom properties only — a raw hex, `px` size or `ms` duration in a component is a defect. Dark mode is one `[data-theme="dark"]` override block in the token layer; breakpoints are declared in the token file and mirrored by hand in media queries, because a media query cannot read a custom property.
+`design-tokens.json` is the single source of truth; CSS custom properties are generated from it or checked against it. Components consume custom properties only — a raw hex, `px` size or `ms` duration in a component is a defect. Dark mode is one `[data-theme="dark"]` override block in the token layer. Changing a value: edit JSON → regenerate CSS → re-check every pair → bump `meta.version`. → [design-tokens.md](references/design-tokens.md)
 
-Changing a value means: edit the JSON → regenerate the CSS → re-check every pair that uses the token → bump `meta.version`. Hand-editing generated CSS creates a second source of truth, which is how visual drift starts. Adopting an existing token system is the default when one exists.
+## Testing Shape
 
-Naming scheme, JSON shape, CSS mapping, dark-mode mechanics and the contrast-pair block are in `references/design-tokens.md`.
+**The trophy, not the pyramid.** Static analysis at the base, integration as the main body (roughly 60–80% of the suite), a thin E2E top, and unit tests only for pure logic. The operating rule: **push each defect to the cheapest layer that can catch it.**
 
-## Motion, Responsive Behaviour and Performance
-
-One directed load sequence plus purposeful transitions; durations and easings from the token file; `transform` and `opacity` only; `prefers-reduced-motion: reduce` honoured. Responsive behaviour is defined at the declared breakpoints and nowhere else. Target size 24×24 CSS px is the SC 2.5.8 floor, 44×44 the primary-mobile target. Budget: CLS ≤ 0.1, LCP ≤ 2.5 s, measured. → `references/motion-and-performance.md`
-
-## Audit Rubric and AI-Slop Detection
-
-Two rubrics, scored separately: **visual `V`, 10 dimensions** weighted across accessibility, typography, colour roles, spacing, component consistency, responsive behaviour, density, polish and states, motion, dark mode; **UX `U`, 6 equal-weight dimensions** — `flow_coverage`, `state_completeness`, `ia_clarity`, `form_usability`, `content_hierarchy`, `error_recovery`.
-
-`total = 0.6 × V + 0.4 × U`; pass requires `total ≥ 7.0`, `V ≥ 7.0`, `U ≥ 7.0` and zero critical or serious accessibility violations. When the visual surface cannot be observed, the visual dimensions are `not scored` and `total = U`, and the visual gate is reported as not run rather than passed. Weights, bands, the dimensional definitions, the normalization rule and the old-threshold note are in `references/design-audit.md`.
-
-**Accessibility conformance is a gate, not a score** — a design that fails AA fails the audit whatever the total says.
-
-Every finding cites evidence — a file, a line, a measured ratio — and names the fix as `path:line`. A finding without a location is an opinion.
-
-The AI-slop table is a set of **observable symptoms**, each with a priority and a concrete alternative; it bans no font, brand or colour by name. It also flags **structural** slop, which is the harder class: no states, no empty state, invented data, a wall of identical cards. Both tables live in `references/design-audit.md`.
+| Layer | Tool | Owns |
+|---|---|---|
+| Static | `tsc --noEmit` (TS 7), ESLint type-aware | shape, contracts, dead code, exhaustive switches |
+| Unit | Vitest | pure functions, reducers, formatters, state machines |
+| Integration | Vitest browser mode + Testing Library + MSW | composition: router, providers, hooks, network, error paths |
+| Visual | Storybook + screenshot diff | layout and design-system regressions |
+| E2E | Playwright | sign-up, login, checkout, payment — the money paths |
+| Contract | Pact | the API shape two teams must agree on |
+| Accessibility | axe + keyboard walk | conformance, including regressions from the baseline |
 
 ## Output Contract
 
-State the directory you used; defaults are shown.
+State the directory used; defaults shown.
 
-**UX mode** → `design/`:
+**UX mode** → `design/`: `flows.md`, `wireframes.md`, optional `usability-test.md`.
 
-- `flows.md` — Mermaid journey plus the five-state matrix per screen (from `assets/ux-spec.template.md`).
-- `wireframes.md` — one spec per screen: content priority, primary and secondary actions, responsive collapse, states.
-- `usability-test.md` — task script, success criteria, observation sheet (from `assets/usability-script.template.md`), when the plan calls for a test.
+**Generate mode** → `design/`: the above plus `DESIGN.md`, `design-tokens.json`, `design-preview.html` (self-contained, no network).
 
-**Generate mode** → `design/`: `flows.md` and `wireframes.md` above, plus `DESIGN.md` (direction, rationale per decision, type scale, colour roles, spacing scale, motion rules — from `assets/DESIGN.md.template`), `design-tokens.json` (from `assets/design-tokens.template.json`), and `design-preview.html` (self-contained, no build step, no network requests, showing the token set on the product's real components — from `assets/design-preview.template.html`).
+**Build mode** → the feature's files at their final paths, plus:
+- a state table (state → owner → lifetime) and the rendering-model decision;
+- the test files, each labelled with the layer it belongs to and the defect it catches;
+- the commands run and their quoted output.
 
-**Audit mode** → the visual table, the UX table, and the combined verdict. The two table shells are in `references/design-audit.md` (*Mode 2 — Audit report shape*), followed by `V`, `U`, `total`, the pass/fail verdict naming which gate failed if any, and a fix list ordered by impact ÷ effort.
+**Review / Audit mode** → the scored tables (10 visual, 6 UX), the engineering findings (types, state, tests, a11y, perf, security), and a fix list ordered by impact ÷ effort (`path:line` for every finding).
 
-**AI-slop mode** → the symptom table (same reference): symptom, location, priority, alternative.
+**AI-slop mode** → the symptom table, same reference.
 
-**Every mode ends with the verification evidence**: the contrast result per declared pair (role and measured ratio), the accessibility scan (command and output), the keyboard walk-through result, and a screenshot of the real rendered surface.
+Every mode ends with evidence: contrast ratios per pair, the axe command and output, the keyboard walk result, and the performance measurement on a real build.
 
 ## References
 
 | File | Load when |
 |---|---|
-| [references/ux-flows.md](references/ux-flows.md) | Running UX mode — the jobs-to-be-done questions, the journey template, the five-state matrix, and the edge roles (new, returning, no-permission, offline). |
-| [references/ia-wireframes.md](references/ia-wireframes.md) | Choosing a navigation pattern, writing the page inventory, or writing a wireframe spec, form or error design. |
-| [references/usability-testing.md](references/usability-testing.md) | Planning or running a usability test — the 5-participant protocol, task scripts, the observation sheet, severity grading. |
-| [references/design-tokens.md](references/design-tokens.md) | Defining, extending or auditing the token set — JSON shape, naming scheme, CSS mapping, dark mode, contrast roles. |
-| [references/design-audit.md](references/design-audit.md) | Scoring an interface, writing an audit or AI-slop report, applying WCAG 2.2 AA targets and the verification commands. |
-| [references/react-patterns.md](references/react-patterns.md) | Writing React components — accessible compound components, hooks, forms, dialogs, memoisation. |
-| [references/motion-and-performance.md](references/motion-and-performance.md) | Specifying the motion sequence, responsive rules or target sizes, or measuring the performance budget. |
-| [assets/ux-spec.template.md](assets/ux-spec.template.md) | UX or Generate mode — the flows and state-matrix skeleton. |
-| [assets/usability-script.template.md](assets/usability-script.template.md) | Planning a usability test — the task script and observation sheet. |
-| [assets/DESIGN.md.template](assets/DESIGN.md.template) · [assets/design-tokens.template.json](assets/design-tokens.template.json) · [assets/design-preview.template.html](assets/design-preview.template.html) | Generate mode — the design-system document, the starting token file, and the self-contained preview page. |
+| [references/ux-flows.md](references/ux-flows.md) | UX mode — jobs-to-be-done questions, journey template, five-state matrix, edge roles (new, returning, no-permission, offline). |
+| [references/ia-wireframes.md](references/ia-wireframes.md) | Choosing a navigation pattern, the page inventory, a wireframe spec, form or error design. |
+| [references/design-tokens.md](references/design-tokens.md) | Defining or auditing tokens — JSON shape, naming, CSS mapping, dark mode, contrast roles. |
+| [references/design-audit.md](references/design-audit.md) | Scoring an interface, writing an audit or AI-slop report, WCAG 2.2 AA targets, verification commands. |
+| [references/usability-testing.md](references/usability-testing.md) | Planning a usability test — 5-participant protocol, task scripts, observation sheet, severity. |
+| [references/react-patterns.md](references/react-patterns.md) | Writing React components — accessible compound components, hooks, forms, dialogs, memoisation, code splitting. |
+| [references/architecture-and-state.md](references/architecture-and-state.md) | Choosing a rendering model, routing and data fetching, the state taxonomy, feature folders, module boundaries, micro-frontends. |
+| [references/typescript-discipline.md](references/typescript-discipline.md) | TypeScript at scale — `strict` flags, boundary parsing, exported-type contracts, `tsd`, exhaustive checks, TS 7 compiler. |
+| [references/testing.md](references/testing.md) | **The test spine:** trophy allocation, Vitest browser mode, Testing Library, MSW, Playwright, visual and accessibility tests, Pact, CI tiers, flake policy. |
+| [references/accessibility.md](references/accessibility.md) | Engineering WCAG 2.2 AA — semantics, focus management, live regions, dialogs, forms, motion, axe baseline, keyboard testing. |
+| [references/performance.md](references/performance.md) | Meeting Core Web Vitals — bundles, images, fonts, INP, React Compiler, RUM, motion budgets. |
+| [references/build-and-ci.md](references/build-and-ci.md) | Toolchain and monorepo — pnpm/Turborepo, ESLint flat config, Vite/Next build, caching, CI tiers, release. |
+| [references/security-and-privacy.md](references/security-and-privacy.md) | XSS/CSP/CSRF, token storage, third-party scripts, supply chain, PII in the client. |
+| [references/shipping.md](references/shipping.md) | Deploying — environments, feature flags, error/RUM monitoring, rollback, release evidence. |
+| [assets/ux-spec.template.md](assets/ux-spec.template.md) · [assets/usability-script.template.md](assets/usability-script.template.md) · [assets/DESIGN.md.template](assets/DESIGN.md.template) · [assets/design-tokens.template.json](assets/design-tokens.template.json) · [assets/design-preview.template.html](assets/design-preview.template.html) | Templates for UX and Generate modes. |
 
 ## Verification Checklist
 
-**Accessibility and measurement**
+**Types and architecture**
 
-- [ ] Every colour, size, spacing value, radius, shadow and duration in the UI resolves to a token; no raw value outside the token file.
-- [ ] The CSS custom properties match `design-tokens.json` — regenerate and diff, no drift.
-- [ ] Every declared pair meets its minimum: **4.5:1** body text, **3:1** large text (≥24px, or ≥18.66px bold), **3:1** UI boundaries and focus indicators; ratios recorded.
-- [ ] The accessibility scan (`npx @axe-core/cli http://127.0.0.1:8000/ --exit`, or the Lighthouse fallback) reports zero critical or serious violations, with the command output attached.
-- [ ] Keyboard walk-through: every control reachable and operable, `:focus-visible` visible and unobscured, every target ≥ 24×24 CSS px, primary mobile actions ≥ 44×44 or the gap recorded.
-- [ ] `prefers-reduced-motion: reduce` removes the load sequence and every non-essential transition; content still appears.
-- [ ] Dark mode is one override block in the token layer; no component branches on the theme; dark pairs re-checked.
-- [ ] The layout holds at every declared breakpoint; no horizontal scroll at 320 CSS px; nothing meaningful hidden when narrow.
-- [ ] The performance measurement is attached and within budget (CLS ≤ 0.1, LCP ≤ 2.5 s).
+- [ ] `tsc --noEmit` clean under `strict`; no new `any`; external data parsed by a schema at the boundary.
+- [ ] Every piece of state has one owner; no server response copied into `useState`/store.
+- [ ] Exported types used by another package have `tsd` assertions (or the package is internal).
+- [ ] Route-level code splitting in place; no barrel import pulling a route's modules into another.
 
-**UX**
+**Behaviour and tests**
 
-- [ ] Every screen's five states are implemented or explicitly out of scope with a reason — no screen is silent about empty, loading, error, partial and no-permission.
-- [ ] The main journey completes end to end in the build, with the primary action reachable at every step.
-- [ ] Error copy states what happened and what to do next; no error message is a bare code or an apology.
-- [ ] Form errors appear at the field, are announced programmatically, and are not colour-only.
-- [ ] The keyboard path through the main journey is complete and in a sane order.
-- [ ] Navigation reflects the page inventory: every page reachable, no orphan screen, no dead-end.
-- [ ] No invented data ships as content; placeholder copy is labelled as placeholder.
+- [ ] Every screen's five states are implemented or explicitly out of scope.
+- [ ] Each risk names its owning test layer; no browser-only behaviour asserted in jsdom.
+- [ ] Network is intercepted at the boundary (MSW), not by mocking the API module.
+- [ ] E2E covers the money path only and is quarantined with an owner when flaky — never retried to green.
 
-**Evidence and contract**
+**Accessibility and performance**
 
-- [ ] A screenshot of the **real rendered surface** exists and was reviewed against the direction — not a mockup, not a description.
-- [ ] The existing token system was extended rather than replaced, or the migration is stated.
-- [ ] Restyling changed no behaviour: component contracts and the existing test suite are unchanged and passing.
-- [ ] The audit tables are complete when auditing: 10 visual rows, 6 UX rows, `V`, `U`, `total` from the published formula.
-- [ ] Every claim in the deliverable points at a file, a measurement or a command output.
+- [ ] axe reports zero critical/serious, compared against the committed baseline.
+- [ ] Keyboard walk completes the main journey; focus is visible, ordered, and returned after dialogs.
+- [ ] Every declared pair meets 4.5:1 / 3:1; targets ≥ 24×24 px (44×44 for primary mobile).
+- [ ] LCP ≤ 2.5 s and CLS ≤ 0.1 on a production build (lab, mid-tier profile); INP ≤ 200 ms from field data, since no lab tool reports it.
+- [ ] `prefers-reduced-motion` removes non-essential motion; content still appears.
+
+**Design and delivery**
+
+- [ ] Every value resolves to a token; CSS matches JSON; dark mode is one override block.
+- [ ] A screenshot of the real rendered surface was reviewed against the direction.
+- [ ] Build output is reproducible from the lockfile; CI gate commands quoted.
+- [ ] Release has a rollback path (flag, previous deployment) written down.
+
+## Sources
+
+| Tag | Source |
+|---|---|
+| `[WCAG]` | WCAG 2.2 — https://www.w3.org/TR/WCAG22/ |
+| `[WAI]` | WAI-ARIA Authoring Practices — https://www.w3.org/WAI/ARIA/apg/ |
+| `[MDN]` | MDN Web Docs — https://developer.mozilla.org/ |
+| `[REACT]` | React docs (19.x, Compiler, RSC) — https://react.dev/ |
+| `[TS]` | TypeScript docs and release notes — https://www.typescriptlang.org/docs/ |
+| `[VITE]` | Vite docs — https://vite.dev/ |
+| `[VITEST]` | Vitest docs (browser mode) — https://vitest.dev/ |
+| `[RTL]` | Testing Library principles — https://testing-library.com/docs/ |
+| `[MSW]` | Mock Service Worker — https://mswjs.io/ |
+| `[PW]` | Playwright docs — https://playwright.dev/ |
+| `[SB]` | Storybook docs — https://storybook.js.org/ |
+| `[CWV]` | web.dev Core Web Vitals — https://web.dev/articles/vitals |
+| `[OWASP]` | OWASP ASVS / Cheat Sheets — https://owasp.org/www-project-application-security-verification-standard/ |
+| `[AXE]` | axe-core rules — https://github.com/dequelabs/axe-core |
+| `[ESLINT]` | typescript-eslint typed rules — https://typescript-eslint.io/rules/ |
+| `[LH]` | Lighthouse CI — https://github.com/GoogleChrome/lighthouse-ci |
+| `[TURBO]` | Turborepo docs — https://turborepo.com/docs |
+| `[PNPM]` | pnpm workspaces — https://pnpm.io/workspaces |
+| `[ZOD]` | Zod — https://zod.dev/ |
+| `[TS7]` | Announcing TypeScript 7 — https://devblogs.microsoft.com/typescript/ |
