@@ -83,6 +83,10 @@ if err := os.ReadFile(path); err != nil {
 Independent failures are reported together with `errors.Join`; one wrap hides nothing. Wrapping
 the same error at every level buries the sentinel. `[EFF]`
 
+Go 1.20 allows several `%w` operands in one `fmt.Errorf`, producing one error with multiple
+causes. Use it when a single failure genuinely has several causes; use `errors.Join` when the
+failures are independent events.
+
 `errors.As` matches the error's dynamic type exactly, so the type the caller matches must be the type that was wrapped. A type whose `Error()` method has a value receiver also makes `*T` an `error`; wrapping a `*T` then fails an `errors.As(err, &target)` whose `target` is a `T`. Implement `Error()` on the pointer receiver and match `*T`. Go 1.27's `printf` analyzer reports `fmt.Errorf("...: %w", p)` where `p` is `*E` and `E` itself implements `error`. `[CRC]` `[REL]`
 
 Go 1.26 adds the generic form, which is type-safe and faster:
@@ -140,8 +144,8 @@ and copying a struct with a lock is a bug `go vet` reports as `copylocks`. `[CRC
 
 ## Generics
 
-Give a type parameter at least two real instantiations; one instantiation is an interface in
-disguise. Constrain it with `comparable` or `cmp.Ordered`. `[EFF]`
+Give a type parameter at least two real instantiations; one instantiation is an interface in disguise. Constrain it with `comparable` or `cmp.Ordered`. `[EFF]`
+
 ```go
 func Sorted[T cmp.Ordered](in map[T]struct{}) []T {
 	out := make([]T, 0, len(in))
@@ -153,18 +157,19 @@ func Sorted[T cmp.Ordered](in map[T]struct{}) []T {
 }
 ```
 
+**Generic methods (1.27)** let a method declare its own type parameters (`func (r *Rand) N[Int intType](n Int) Int`) where the receiver's type is fixed and only the argument varies. An interface method may not declare type parameters, and a generic method cannot implement an interface method — so this is for concrete types, not for polymorphism.
+
 ## Modern Go helpers
 
 | Feature | Since | Use it for |
 |---|---|---|
 | `errors.Join` | 1.20 | combining failures into one error |
-| `context.WithCancelCause` | 1.20 | attach a reason to a cancellation |
+| `context.WithCancelCause`, `context.WithTimeoutCause` | 1.20 | attach a reason to a cancellation or deadline |
 | `slices`, `maps` | 1.21 | `slices.Sort`, `maps.Clone` instead of hand loops |
 | `min`, `max` builtins | 1.21 | clamping without a helper |
 | `log/slog` | 1.21 | structured logging with levels |
 | `context.WithoutCancel`, `context.AfterFunc` | 1.21 | keep a request's values for work that outlives it; run cleanup on cancellation |
 | `sync.OnceValue`, `sync.OnceFunc` | 1.21 | lazy init without a hand-rolled mutex |
-| `context.WithTimeoutCause` | 1.21 | attach a reason to a deadline |
 | `http.ServeMux` method and wildcard patterns | 1.22 | `mux.HandleFunc("GET /items/{id}", …)`, no router |
 | `for range n` | 1.22 | counting loops with no index variable |
 | `iter` + the `slices`/`maps` iterators | 1.23 | `slices.Values`, `maps.All`, range-over-func pipelines |
@@ -212,6 +217,32 @@ defer root.Close()
 f, err := root.Open(name)
 ```
 
+## Constructors, options and the zero value
+
+- **`New` returns a concrete type**, validates what it can, and returns an error only for a real failure. It never returns an interface.
+- **Defaults live next to the fields they fill**, and the caller's options override them afterwards; a default documented in prose but absent from the code is a bug.
+- **Functional options** when most callers set one or two knobs; a config struct when every field is required. Do not mix both for the same type.
+
+```go
+type Option func(*Server)
+
+func WithTimeout(d time.Duration) Option { return func(s *Server) { s.timeout = d } }
+
+func NewServer(log *slog.Logger, addr string, opts ...Option) (*Server, error) {
+	if addr == "" {
+		return nil, errors.New("httpapi: empty address")
+	}
+	s := &Server{log: log, addr: addr, timeout: 30 * time.Second}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
+}
+```
+
+- **A usable zero value is the exception, not the rule:** `bytes.Buffer`, `sync.Mutex`, and a struct whose fields are all optional work untouched; anything holding a channel, a map, or a dependency needs `New`.
+- **An option never returns an error.** Validate in `New` before applying options, so a failure cannot leave half-built state.
+
 ## Structured logging
 
 Take `*slog.Logger` as a constructor argument; a package never calls `slog.Default()`. Log
@@ -238,7 +269,7 @@ func (r *Recorder) Record(ctx context.Context, action string) {
 | `go.mod` | module path and the `go` directive |
 | `go.work` | multi-module checkout; commit it |
 
-`go mod init` writes the running toolchain's own version into the `go` line — a 1.27.2 toolchain writes `go 1.27.2` — so a new module starts at the newest release's floor. Set the line yourself when the module must build on an older one: `go mod edit -go=1.24`. `[REL]`
+Since Go 1.26, `go mod init` writes `go 1.(N-1).0` when run by toolchain `1.N.x` (and `1.(N-2).0` from a pre-release of `1.N`), so a new module starts at a floor compatible with the two supported releases instead of the newest only. Set the line yourself when the module must build on an older one (`go mod edit -go=1.24`); the line gates every stdlib symbol, and `go test` fails on a newer one via `stdversion`. `[REL]`
 
 Standard library first; every third-party module is an audit surface. Pick one test-double
 library per repository — `go.uber.org/mock` or `testify` — and say which. `[GOOG]` `[UBER]`

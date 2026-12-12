@@ -88,7 +88,7 @@ for _, task := range tasks {
 wg.Wait()
 ```
 
-On Go 1.24 and older `wg.Go` does not exist: call `wg.Add(1)` before the `go` statement, never inside it, and `defer wg.Done()` inside. `go vet`'s `waitgroup` analyzer (Go 1.25+) reports a misplaced `Add`. `[GOOG]` `[REL]`
+On Go 1.24 and older `wg.Go` does not exist: call `wg.Add(1)` before the `go` statement, never inside it, and `defer wg.Done()` inside. `go vet`'s `waitgroupgo` analyzer (added as `waitgroup` in Go 1.25, renamed in 1.27) reports a misplaced `Add`. `[GOOG]` `[REL]`
 ```go
 var wg sync.WaitGroup
 for _, task := range tasks {
@@ -177,6 +177,62 @@ Since Go 1.25 the runtime reads the cgroup CPU limit of its container and update
 Communicate when ownership moves; share with a lock when state persists. A channel
 where a function call would do adds a goroutine, a buffer decision, and a shutdown path.
 `[UBER]`
+
+## Bounded concurrency
+
+Unbounded `go f()` in a loop turns a latency spike into an OOM: the queue is the scheduler, and the scheduler has no back-pressure.
+
+- **`errgroup.SetLimit(n)`** caps the goroutines for a fan-out; `Go` blocks once the limit is reached, and `TryGo` (x/sync v0.7+) returns `false` instead — the right call when the caller can shed the work rather than queue it.
+- **`golang.org/x/sync/semaphore`** when the resource is weighted (a query costs 3 units, an upload 10) rather than one goroutine per unit.
+- **A fixed worker pool with a bounded queue** when the work arrives continuously: `n` workers reading from a channel of size `q`; when the queue is full, the producer blocks or sheds, and that decision is explicit.
+- Pick `n` from the downstream's capacity (DB pool size, CPU count, remote rate limit), not from the input size.
+
+## Lost cancellation and causes
+
+- **`defer cancel()` after every `WithCancel`/`WithTimeout`/`WithDeadline`.** A leaked context keeps its timer and its parent's child list alive; `go vet`'s `lostcancel` analyzer catches the obvious forms.
+- **`context.WithCancelCause` + `context.Cause(ctx)`** carry *why* a context ended, so a caller can distinguish a client disconnect from a deadline from a shutdown.
+- **Return `ctx.Err()` only after checking `ctx.Done()`**; `context.Canceled` and `context.DeadlineExceeded` are the two values callers branch on.
+- **Never derive from `context.Background()` inside a request** — that detaches the work from every deadline above it.
+
+## Deduplicating work with `singleflight`
+
+`singleflight.Group` collapses concurrent calls for the same key into one execution and shares the result. It is the fix for a cache stampede, not a general cache.
+
+```go
+var group singleflight.Group
+
+func (c *Cache) Get(ctx context.Context, key string) (string, error) {
+	if v, ok := c.lookup(key); ok {
+		return v, nil
+	}
+	v, err, _ := group.Do(key, func() (any, error) {
+		return c.load(ctx, key) // one loader runs; the rest wait on it
+	})
+	return v.(string), err
+}
+```
+
+- **`Do` blocks every caller**; `DoChan` plus a `select` on `ctx.Done()` keeps a cancelled caller from waiting on someone else's load.
+- **A shared error is shared by every caller**; only use it when the failure is deterministic for that key.
+- The group is per-process, so it deduplicates one instance's stampede, not the fleet's; the cache's TTL jitter still matters.
+
+## Shutdown ordering
+
+The order is the contract; reversing two steps produces lost work or 500s on a clean deploy.
+
+1. Stop accepting new work (listener closed, consumer stopped fetching).
+2. Drain in-flight work with a bounded deadline.
+3. Stop background workers (tickers, relays, pool fillers).
+4. Flush telemetry (spans, metrics).
+5. Close the pool and other resources.
+
+## Atomics and the memory model
+
+- **Use the typed wrappers** (`atomic.Int64`, `atomic.Bool`, `atomic.Pointer[T]`) — they cannot be copied by value and they make the intent obvious.
+- **An atomic protects one word; a mutex protects an invariant across fields.** Two atomics updated together are not atomic together.
+- **`atomic.Pointer[T]` for a read-mostly immutable snapshot:** build a new value, swap the pointer; readers never lock and never see a torn struct.
+- **Memory ordering is sequential consistency for Go's `sync/atomic`**; `sync/atomic` types add no fences the language requires you to spell out. Do not port C++ memory-order reasoning into Go — there is no `Relaxed` to reach for.
+- **`-race` does not prove correctness**, only the absence of detectable races on executed paths; a design that relies on a race not happening is still wrong.
 
 ## Sources
 
