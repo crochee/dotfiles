@@ -414,13 +414,12 @@ def test_create_order_rejects_unknown_field() -> None:
 
 ## External APIs you cannot run
 
-An HTTP dependency with no sandbox and no container you can start splits into four layers; only the
+An HTTP dependency with no sandbox and no container you can start splits into three layers; only the
 drift probe is non-blocking.
 
 | Layer | Blocks the PR | What it proves | Tool |
 |---|---|---|---|
-| HTTP stub | Yes | URL building, headers, serialization, status and error mapping, retry | `respx` (httpx), `responses` (requests), `pytest-httpx` |
-| Recorded replay | Yes | The exact wire shape that once worked keeps parsing | VCR.py cassettes |
+| HTTP stub | Yes | URL building, headers, serialization, status and error mapping, retry; a recorded cassette proves the exact wire shape still parses | `respx` (httpx), `responses` (requests), `pytest-httpx`; VCR.py for recorded replay |
 | Consumer contract | Yes | The expectation you recorded still matches what you believe the API does | `pact-python` 4.x; the pact file in VCS |
 | Drift probe | No — scheduled | The provider still behaves as expected | `@pytest.mark.probe` on a cron + `openapi-core`/`jsonschema` + `oasdiff` |
 

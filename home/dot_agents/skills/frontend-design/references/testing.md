@@ -244,12 +244,11 @@ The flow: the consumer test records interactions into a pact file, publishes to 
 ## External APIs you cannot run
 
 A third-party API you cannot start — no sandbox, no container, no control over its releases — splits
-into four layers. Everything except the drift probe is a PR gate.
+into three layers. Everything except the drift probe is a PR gate.
 
 | Layer | Blocks the PR | What it proves | Tool |
 |---|---|---|---|
-| HTTP stub | Yes | URL building, headers, JSON, status and error mapping, retry | MSW at the network boundary |
-| Complex sequences | Yes | `429` + `Retry-After`, timeouts, `5xx` series, record/replay | WireMock in a container |
+| HTTP stub | Yes | URL building, headers, JSON, status and error mapping, retry; `429`/timeout/`5xx` sequences and record/replay | MSW at the network boundary; WireMock in a container for sequences |
 | Consumer contract | Yes | The expectation you recorded still matches what you believe the API does | `@pact-foundation/pact` |
 | Drift probe | No — scheduled | The provider still behaves as expected | A nightly request + `zod`/`ajv` + `oasdiff` |
 
