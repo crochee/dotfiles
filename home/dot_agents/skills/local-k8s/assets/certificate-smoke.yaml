@@ -1,0 +1,20 @@
+# Smoke test for a SelfSigned issuer.
+# The leaf is its own root: trust tls.crt (or ca.crt) explicitly.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: smoke
+  namespace: default
+spec:
+  dnsNames:
+    - smoke.localhost
+  secretName: smoke-tls
+  duration: 24h
+  renewBefore: 8h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: selfsigned
+    kind: ClusterIssuer
+    group: cert-manager.io

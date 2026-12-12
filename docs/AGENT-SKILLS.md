@@ -40,25 +40,26 @@ crapper / dryer / mutator）由本仓的 `home/.chezmoiscripts/run_after_40-inst
 
 | 组件 | 数量 | 说明 |
 |---|---|---|
-| 自建 | 14 个 | 见 `home/dot_agents/skills/`，由 chezmoi 部署；含 `deep-research` |
+| 自建 | 15 个 | 见 `home/dot_agents/skills/`，由 chezmoi 部署；含 `deep-research` |
 | mattpocock | 27 个 | 上游 promoted：engineering 20 + productivity 7，见下表 |
 | ub-mode | 1 个 | 上游 `unclebob/ub-mode`（MIT），同样用 `npx skills` 装；见 §3.4 |
 | ponytail | 6 个 | 上游 `DietrichGebert/ponytail`（MIT），全 AUTO；见 §3.5 |
 | omp 插件 | 0 个 | `omp plugin list` 为空 |
 
-实际加载 48 个 = `~/.agents/skills/` 48 个目录（自建 14 + mattpocock 27 + ub-mode 1 + ponytail 6），omp 插件 0 个。
+实际加载 49 个 = `~/.agents/skills/` 49 个目录（自建 15 + mattpocock 27 + ub-mode 1 + ponytail 6），omp 插件 0 个。
 
-进系统提示的是 32 个（自建 14 + 上游 AUTO 11 + ub-mode 1 + ponytail 6），另外 16 个上游技能**不在**系统提示里：
+进系统提示的是 33 个（自建 15 + 上游 AUTO 11 + ub-mode 1 + ponytail 6），另外 16 个上游技能**不在**系统提示里：
 上游在 SKILL.md frontmatter 标了 `disable-model-invocation: true`，omp 据此把它们排除在
-技能清单之外（实测：新会话里问「系统提示的 <skills> 块有哪些」，只回得出 32 个；
+技能清单之外（实测：新会话里问「系统提示的 <skills> 块有哪些」，只回得出 33 个；
 另外 16 个仍能用 `read skill://<name>` / `/skill:<name>` 取到）。
 所以上游的 AUTO / user-invoked 划分**在本机是生效的**：那 16 个不抢自动触发位。
 它们的模型侧发现路径是 `~/.agents/AGENTS.md` §2 的名字列表——那份清单是每个会话都加载的
 user 级 context 文件，也是自建技能 `Not for` 段与上游技能分工的落点。
 
-自建 14 个：`agent-engineering`、`api-design`、`architecture-design`、`brainstorming`、
+自建 15 个：`agent-engineering`、`api-design`、`architecture-design`、`brainstorming`、
 `de-ai-tone`、`deep-research`、`frontend-design`、`golang-dev`、`k8s-operator`、
-`legal-risk-auditor`、`python-dev`、`repo-wiki`、`rust-dev`、`technical-writing`。
+`legal-risk-auditor`、`local-k8s`、`python-dev`、`repo-wiki`、`rust-dev`、
+`technical-writing`。
 
 mattpocock 27 个（上游路径 `skills/engineering/<name>` 或 `skills/productivity/<name>`；
 AUTO = 上游未标 `disable-model-invocation: true`，进系统提示、可被模型自动触发；
@@ -293,9 +294,9 @@ npx skills@latest update -g ponytail ponytail-audit ponytail-debt ponytail-gain 
 ### 4.6 更新后验收
 
 ```bash
-npx skills@latest ls -g                    # 期望：mattpocock 组 27 行、General 组 21 行
-ls ~/.agents/skills | wc -l                # 期望：48
-omp skills list | wc -l                    # 期望：48
+npx skills@latest ls -g                    # 期望：mattpocock 组 27 行、General 组 22 行
+ls ~/.agents/skills | wc -l                # 期望：49
+omp skills list | wc -l                    # 期望：49
 omp plugin list                            # 期望：空（本机不再有插件技能）
 
 omp read skill://to-spec | head -1         # 期望：[Skill file: …/.agents/skills/to-spec/SKILL.md]
@@ -314,7 +315,7 @@ ls ~/.agents/skills/deep-research/         # 期望：SKILL.md agents evals refe
 ```bash
 cd /tmp && omp -p --mode=text --no-session --cwd /tmp \
   "List every skill name that appears in the <skills> block of your system prompt, one per line." \
-  | grep -cx 'ponytail-review'   # 期望：1。模型偶发漏列，逐名校验比计数可靠；应为 32 = 48-16
+  | grep -cx 'ponytail-review'   # 期望：1。模型偶发漏列，逐名校验比计数可靠；应为 33 = 49-16
 ```
 
 上游技能的 lock 记录（`.skill-lock.json` 里应正好 27 条 mattpocock + 1 条 ub-mode + 6 条 ponytail）：
@@ -418,13 +419,13 @@ Trae CN 旧副本已清理，需要时从备份恢复：
 
 ## 7. 自建技能写作标准
 
-14 个自建技能（`home/dot_agents/skills/`）共同遵守下面五条。它们来自 Agent Skills 开放规格
+15 个自建技能（`home/dot_agents/skills/`）共同遵守下面五条。它们来自 Agent Skills 开放规格
 （frontmatter 与目录结构）加本仓的两条额外约束（常驻 token 预算、零 harness 依赖）。
 
 ### 7.1 frontmatter
 
 只允许六个键：`name`、`description`、`license`、`compatibility`、`metadata`、`allowed-tools`。
-本仓 14 个统一 `license: MIT`，版本写在 `metadata.version`（加引号的 `"x.y.z"`），改内容就
+本仓 15 个统一 `license: MIT`，版本写在 `metadata.version`（加引号的 `"x.y.z"`），改内容就
 bump 一个 minor。
 
 ```bash

@@ -1,0 +1,44 @@
+# kind topology for a local development cluster.
+# Replace the image tag with the kindest/node tag@sha256:... listed in your kind
+# release notes, then pre-pull that exact reference on the host.
+#
+#   kind create cluster --name dev --config kind-cluster-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0   # append @sha256:... from the release notes
+    # Optional fixed host ports for a port-mapped ingress controller.
+    # Both must be free before create; cloud-provider-kind needs no mappings.
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 80
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 443
+        protocol: TCP
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    # Uncomment to mount containerd registry configuration into the node.
+    # extraMounts:
+    #   - hostPath: ./containerd-certs.d
+    #     containerPath: /etc/containerd/certs.d
+    #     readOnly: true
+  - role: worker
+    image: kindest/node:v1.37.0
+  - role: worker
+    image: kindest/node:v1.37.0
+
+networking:
+  # iptables is the portable default. Uncomment nftables only after checking
+  # `nft --version` >= 1.0.1 and `uname -r` >= 5.13 inside the node.
+  # kubeProxyMode: nftables
+  # Keep the built-in CNI unless a replacement is installed in the same step.
+  disableDefaultCNI: false
+  # podSubnet: 10.244.0.0/16
+  # serviceSubnet: 10.96.0.0/12
