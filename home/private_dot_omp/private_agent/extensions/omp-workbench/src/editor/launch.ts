@@ -1,13 +1,13 @@
 /**
  * Hand a file to the user's editor.
  *
- * The TUI stops first so the editor owns the terminal, and starts again
- * afterwards. The editor is `$VISUAL`, then `$EDITOR`, then `nvim`.
+ * The host suspends the TUI while the program owns the terminal and brings it
+ * back afterwards. The editor is `$VISUAL`, then `$EDITOR`, then `nvim`.
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import path from "node:path";
-import type { TUI } from "@oh-my-pi/pi-tui";
+import type { ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
 
 /** Values that stand for "no editor" and must not be launched. */
 const PLACEHOLDERS = new Set(["true", "false", ":", " "]);
@@ -65,45 +65,47 @@ export interface LaunchResult {
 	error?: string;
 }
 
+/** The child's exit code, or -1 when it could not be started. */
+function exitCode(child: ChildProcess): Promise<number> {
+	const { promise, resolve } = Promise.withResolvers<number>();
+	child.on("error", () => resolve(-1));
+	child.on("exit", code => resolve(code ?? 0));
+	return promise;
+}
+
 /**
- * Run a program with the terminal attached. The TUI is stopped for the
- * duration and restarted afterwards, so the surface comes back.
+ * Run a program with the terminal attached. The host suspends the TUI for the
+ * duration and takes it back afterwards, so the surface comes back.
  */
-export async function launchProgram(tui: TUI, program: string, args: readonly string[]): Promise<LaunchResult> {
-	tui.stop();
+export async function launchProgram(
+	ui: ExtensionUiHost,
+	program: string,
+	args: readonly string[],
+): Promise<LaunchResult> {
 	try {
-		const child = spawn(program, [...args], { stdio: "inherit" });
-		const code = await new Promise<number>(resolve => {
-			child.on("error", () => resolve(-1));
-			child.on("exit", exitCode => resolve(exitCode ?? 0));
+		return await ui.suspend(async () => {
+			const child = spawn(program, [...args], { stdio: "inherit" });
+			const code = await exitCode(child);
+			return code === -1 ? { code, error: `could not start ${program}` } : { code };
 		});
-		return code === -1 ? { code, error: `could not start ${program}` } : { code };
 	} catch (error) {
 		return { code: -1, error: error instanceof Error ? error.message : String(error) };
-	} finally {
-		tui.start();
-		tui.requestRender(true);
 	}
 }
 
 /**
- * Open `file` in the editor with the terminal attached. The TUI is stopped
- * for the duration and restarted afterwards, so the surface comes back.
+ * Open `file` in the editor with the terminal attached. The host suspends the
+ * TUI for the duration and takes it back afterwards, so the surface comes back.
  */
-export async function launchEditor(tui: TUI, file: string): Promise<LaunchResult> {
+export async function launchEditor(ui: ExtensionUiHost, file: string): Promise<LaunchResult> {
 	const command = editorCommand();
-	tui.stop();
 	try {
-		const child = spawn("sh", ["-c", `${command} "$1"`, "sh", file], { stdio: "inherit" });
-		const code = await new Promise<number>(resolve => {
-			child.on("error", () => resolve(-1));
-			child.on("exit", exitCode => resolve(exitCode ?? 0));
+		return await ui.suspend(async () => {
+			const child = spawn("sh", ["-c", `${command} "$1"`, "sh", file], { stdio: "inherit" });
+			const code = await exitCode(child);
+			return code === -1 ? { code, error: `could not start ${editorName(command)}` } : { code };
 		});
-		return code === -1 ? { code, error: `could not start ${editorName(command)}` } : { code };
 	} catch (error) {
 		return { code: -1, error: error instanceof Error ? error.message : String(error) };
-	} finally {
-		tui.start();
-		tui.requestRender(true);
 	}
 }

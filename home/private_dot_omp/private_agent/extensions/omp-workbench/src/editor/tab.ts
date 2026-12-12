@@ -1,7 +1,10 @@
 /** Shared contract for the pages of the editor surface. */
-import type { ExecResult } from "@oh-my-pi/pi-coding-agent";
+import type {
+	ExecResult,
+	ExtensionTheme,
+	ExtensionUiHost,
+} from "@oh-my-pi/pi-coding-agent";
 import type { SessionHost } from "../sessions/host";
-import type { Theme, TUI } from "@oh-my-pi/pi-tui";
 
 /** Runs a command; `cwd` defaults to the session's working directory. */
 export type ExecRunner = (
@@ -15,8 +18,8 @@ export type SessionState = "working" | "idle";
 
 export interface EditorTabContext {
 	host: SessionHost;
-	theme: Theme;
-	tui: TUI;
+	theme: ExtensionTheme;
+	ui: ExtensionUiHost;
 	exec: ExecRunner;
 	/** Ask the surface to repaint. */
 	refresh(): void;

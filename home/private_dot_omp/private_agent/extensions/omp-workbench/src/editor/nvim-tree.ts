@@ -5,7 +5,7 @@
  * can load the plugin and then hands the terminal to nvim with the tree
  * open at the project root.
  */
-import type { TUI } from "@oh-my-pi/pi-tui";
+import type { ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
 import { launchProgram, type LaunchResult } from "./launch";
 import type { ExecRunner } from "./tab";
 
@@ -63,6 +63,6 @@ function openLua(root: string): string {
 }
 
 /** Hand the terminal to nvim with nvim-tree open at `root`. */
-export async function launchNvimTree(tui: TUI, root: string): Promise<LaunchResult> {
-	return launchProgram(tui, "nvim", ["-c", openLua(root)]);
+export async function launchNvimTree(ui: ExtensionUiHost, root: string): Promise<LaunchResult> {
+	return launchProgram(ui, "nvim", ["-c", openLua(root)]);
 }

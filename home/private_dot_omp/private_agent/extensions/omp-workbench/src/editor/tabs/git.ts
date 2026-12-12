@@ -1,6 +1,6 @@
 /** Git page: branch, working tree, recent commits, staging. */
-import { Key, matchesKey } from "@oh-my-pi/pi-tui";
 import { fit, metaHeader, rightAligned } from "../../ui/chrome";
+import { matchesKey } from "../../keys";
 import { ListView } from "../list";
 import { readGitSnapshot, type GitSnapshot, type GitStatusEntry } from "../git";
 import type { EditorKey, EditorTab, EditorTabContext } from "../tab";
@@ -67,7 +67,7 @@ export class GitTab implements EditorTab {
 			snapshot.ahead > 0 ? theme.fg("warning", `↑${snapshot.ahead}`) : undefined,
 			snapshot.behind > 0 ? theme.fg("warning", `↓${snapshot.behind}`) : undefined,
 		].filter(Boolean);
-		const branch = `${theme.symbol("icon.branch")} ${theme.bold(theme.fg("accent", snapshot.branch || "HEAD"))}`;
+		const branch = `${theme.symbols.icon("branch")} ${theme.bold(theme.fg("accent", snapshot.branch || "HEAD"))}`;
 		rows.push(fit(`${branch} ${tracking} ${counts.join(" ")}`, width));
 		rows.push("");
 
@@ -81,7 +81,7 @@ export class GitTab implements EditorTab {
 				rows.push(metaHeader(theme, file.kind.toUpperCase(), `${count}`, width));
 			}
 			const selected = this.#list.isSelected(offset, position);
-			const cursor = selected ? theme.fg("accent", theme.symbol("nav.cursor")) : " ";
+			const cursor = selected ? theme.fg("accent", theme.symbols.symbol("nav.cursor")) : " ";
 			const color = file.letter === "?" ? "muted" : file.letter === "A" ? "success" : "warning";
 			const letter = theme.fg(color, file.letter);
 			const label = selected ? theme.bold(theme.fg("accent", file.path)) : theme.fg("text", file.path);
@@ -107,17 +107,17 @@ export class GitTab implements EditorTab {
 	}
 
 	handleInput(data: string): boolean {
-		if (matchesKey(data, Key.up)) {
+		if (matchesKey(data, "up")) {
 			this.#list.move(-1);
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.down)) {
+		if (matchesKey(data, "down")) {
 			this.#list.move(1);
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.enter)) {
+		if (matchesKey(data, "enter")) {
 			const file = this.#list.selected;
 			if (file) void this.#toggleStage(file);
 			return true;

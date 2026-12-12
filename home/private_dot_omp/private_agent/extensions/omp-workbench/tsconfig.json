@@ -1,7 +1,7 @@
 {
 	"compilerOptions": {
 		"target": "ES2022",
-		"lib": ["ES2023"],
+		"lib": ["ES2024"],
 		"module": "Preserve",
 		"moduleResolution": "bundler",
 		"noEmit": true,
@@ -11,15 +11,10 @@
 		"noUnusedParameters": true,
 		"types": ["node"],
 		"paths": {
-			"@oh-my-pi/pi-tui": [
-				"../../../../.local/share/omp/plugins/node_modules/@oh-my-pi/pi-tui/dist/types/index.d.ts"
-			],
-			"@oh-my-pi/pi-tui/*": [
-				"../../../../.local/share/omp/plugins/node_modules/@oh-my-pi/pi-tui/dist/types/*"
-			],
-			"@oh-my-pi/pi-coding-agent": [
-				"../../../../.local/share/omp/plugins/node_modules/@oh-my-pi/pi-coding-agent/dist/types/index.d.ts"
-			]
+			"@oh-my-pi/pi-tui": ["./node_modules/@oh-my-pi/pi-tui/dist/types/index.d.ts"],
+			"@oh-my-pi/pi-tui/*": ["./node_modules/@oh-my-pi/pi-tui/dist/types/*"],
+			"@oh-my-pi/pi-coding-agent": ["./node_modules/@oh-my-pi/pi-coding-agent/dist/types/index.d.ts"],
+			"@oh-my-pi/pi-coding-agent/*": ["./node_modules/@oh-my-pi/pi-coding-agent/dist/types/*"]
 		}
 	},
 	"include": ["src"]

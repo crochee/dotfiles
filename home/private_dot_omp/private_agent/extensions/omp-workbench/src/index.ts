@@ -36,13 +36,8 @@ const BUILTIN_TABS: readonly EditorTabDefinition[] = [
 /** Covers the whole page on the alternate screen; the transcript is untouched. */
 const FULLSCREEN_OVERLAY: ExtensionCustomOptions = {
 	overlay: true,
-	overlayOptions: {
-		fullscreen: true,
-		anchor: "top-left",
-		width: "100%",
-		maxHeight: "100%",
-		mouseTracking: false,
-	},
+	fullscreen: true,
+	mouse: "off",
 };
 
 function isInteractive(ctx: ExtensionContext): boolean {
@@ -70,10 +65,10 @@ export default function workbenchExtension(pi: ExtensionAPI): void {
 	const openWorkbench = async (ctx: ExtensionContext, host: SessionHost): Promise<void> => {
 		if (!isInteractive(ctx)) return;
 		await ctx.ui.custom<undefined>(
-			(tui, theme, _keybindings, done) => {
+			(ui, theme, _keybindings, done) => {
 				workbenchPanel = new WorkbenchPanel({
 					host,
-					tui,
+					ui,
 					theme,
 					done: () => done(undefined),
 				});
@@ -88,10 +83,10 @@ export default function workbenchExtension(pi: ExtensionAPI): void {
 		if (!isInteractive(ctx)) return;
 		const definitions = [...BUILTIN_TABS, ...listEditorTabs()];
 		await ctx.ui.custom<undefined>(
-			(tui, theme, _keybindings, done) => {
+			(ui, theme, _keybindings, done) => {
 				editorPanel = new EditorPanel({
 					host,
-					tui,
+					ui,
 					theme,
 					done: () => done(undefined),
 					exec: (command, args, options) => pi.exec(command, args, options),

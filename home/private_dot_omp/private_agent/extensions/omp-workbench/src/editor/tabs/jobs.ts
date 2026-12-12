@@ -1,6 +1,6 @@
 /** Jobs page: background jobs owned by this session. */
-import { Key, matchesKey } from "@oh-my-pi/pi-tui";
 import { rightAligned, sectionHeader } from "../../ui/chrome";
+import { matchesKey } from "../../keys";
 import { ListView } from "../list";
 import type { EditorKey, EditorTab, EditorTabContext } from "../tab";
 
@@ -59,7 +59,7 @@ export class JobsTab implements EditorTab {
 		const { rows: shown, offset } = this.#list.window(visible);
 		shown.forEach((row, position) => {
 			const selected = this.#list.isSelected(offset, position);
-			const cursor = selected ? theme.fg("accent", theme.symbol("nav.cursor")) : " ";
+			const cursor = selected ? theme.fg("accent", theme.symbols.symbol("nav.cursor")) : " ";
 			const color =
 				row.status === "running"
 					? "warning"
@@ -76,12 +76,12 @@ export class JobsTab implements EditorTab {
 	}
 
 	handleInput(data: string): boolean {
-		if (matchesKey(data, Key.up)) {
+		if (matchesKey(data, "up")) {
 			this.#list.move(-1);
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.down)) {
+		if (matchesKey(data, "down")) {
 			this.#list.move(1);
 			this.#context.refresh();
 			return true;

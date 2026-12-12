@@ -1,6 +1,6 @@
 /** Sessions page: recent sessions of the project (or of every project). */
-import { Key, matchesKey } from "@oh-my-pi/pi-tui";
 import { metaHeader, rightAligned } from "../../ui/chrome";
+import { matchesKey } from "../../keys";
 import { statusColor, timeAgo } from "../../ui/format";
 import { loadSessions, type SessionRow, type SessionScope } from "../../sessions/source";
 import { ListView } from "../list";
@@ -71,7 +71,7 @@ export class SessionsTab implements EditorTab {
 		const { rows: visible, offset } = this.#list.window(budget);
 		visible.forEach((row, position) => {
 			const selected = this.#list.isSelected(offset, position);
-			const cursor = selected ? theme.fg("accent", theme.symbol("nav.cursor")) : " ";
+			const cursor = selected ? theme.fg("accent", theme.symbols.symbol("nav.cursor")) : " ";
 			const dot = theme.fg(statusColor(row.status), "•");
 			const title = selected ? theme.bold(theme.fg("accent", row.title)) : theme.fg("text", row.title);
 			const time = theme.fg("muted", row.modified > 0 ? timeAgo(row.modified) : "-");
@@ -87,17 +87,17 @@ export class SessionsTab implements EditorTab {
 			this.#applyFilter();
 			return true;
 		}
-		if (matchesKey(data, Key.up)) {
+		if (matchesKey(data, "up")) {
 			this.#list.move(-1);
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.down)) {
+		if (matchesKey(data, "down")) {
 			this.#list.move(1);
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.enter)) {
+		if (matchesKey(data, "enter")) {
 			const row = this.#list.selected;
 			if (row && !row.current) void this.#switchTo(row);
 			return true;

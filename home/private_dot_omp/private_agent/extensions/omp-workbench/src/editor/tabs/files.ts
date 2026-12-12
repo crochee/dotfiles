@@ -7,8 +7,8 @@
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Key, matchesKey } from "@oh-my-pi/pi-tui";
 import { fit, metaHeader } from "../../ui/chrome";
+import { matchesKey } from "../../keys";
 import { launchEditor, editorName } from "../launch";
 import { ListView } from "../list";
 import { detectNvimTree, launchNvimTree, type NvimTreeStatus } from "../nvim-tree";
@@ -138,7 +138,7 @@ export class FilesTab implements EditorTab {
 
 	/** Keys that act on the page as a whole. */
 	#browseInput(data: string): boolean {
-		if (matchesKey(data, Key.enter) || data === "t" || data === "e") {
+		if (matchesKey(data, "enter") || data === "t" || data === "e") {
 			void this.#openTree();
 			return true;
 		}
@@ -175,7 +175,7 @@ export class FilesTab implements EditorTab {
 	/** Typing in the quick-open filter. */
 	#filterInput(data: string): boolean {
 		// Ctrl+D deletes a match; a plain "d" would type into the filter.
-		if (matchesKey(data, Key.ctrl("d"))) {
+		if (matchesKey(data, "ctrl+d")) {
 			const match = this.#list.selected;
 			if (match) {
 				this.#mode = "confirm-delete";
@@ -184,29 +184,29 @@ export class FilesTab implements EditorTab {
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.escape)) {
+		if (matchesKey(data, "escape")) {
 			this.#mode = "browse";
 			this.#query = "";
 			this.#list.reset([]);
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.enter)) {
+		if (matchesKey(data, "enter")) {
 			const match = this.#list.selected;
 			if (match) void this.#openFile(match);
 			return true;
 		}
-		if (matchesKey(data, Key.backspace)) {
+		if (matchesKey(data, "backspace")) {
 			this.#query = this.#query.slice(0, -1);
 			void this.#search();
 			return true;
 		}
-		if (matchesKey(data, Key.up)) {
+		if (matchesKey(data, "up")) {
 			this.#list.move(-1);
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.down)) {
+		if (matchesKey(data, "down")) {
 			this.#list.move(1);
 			this.#context.refresh();
 			return true;
@@ -222,13 +222,13 @@ export class FilesTab implements EditorTab {
 
 	/** Typing a path for a new file or a deletion. */
 	#pathInput(data: string, kind: "new" | "delete"): boolean {
-		if (matchesKey(data, Key.escape)) {
+		if (matchesKey(data, "escape")) {
 			this.#mode = "browse";
 			this.#pending = "";
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.enter)) {
+		if (matchesKey(data, "enter")) {
 			const target = this.#pending.trim();
 			this.#mode = kind === "new" ? "browse" : "confirm-delete";
 			this.#pending = kind === "new" ? "" : target;
@@ -236,7 +236,7 @@ export class FilesTab implements EditorTab {
 			this.#context.refresh();
 			return true;
 		}
-		if (matchesKey(data, Key.backspace)) {
+		if (matchesKey(data, "backspace")) {
 			this.#pending = this.#pending.slice(0, -1);
 			this.#context.refresh();
 			return true;
@@ -268,7 +268,7 @@ export class FilesTab implements EditorTab {
 		const { rows: visible, offset } = this.#list.window(Math.max(1, height - 4));
 		visible.forEach((match, position) => {
 			const selected = this.#list.isSelected(offset, position);
-			const cursor = selected ? theme.fg("accent", theme.symbol("nav.cursor")) : " ";
+			const cursor = selected ? theme.fg("accent", theme.symbols.symbol("nav.cursor")) : " ";
 			const label = selected ? theme.bold(theme.fg("accent", match.relPath)) : theme.fg("text", match.relPath);
 			rows.push(fit(`${cursor} ${label}`, width));
 		});
@@ -315,7 +315,7 @@ export class FilesTab implements EditorTab {
 			return;
 		}
 		this.#context.notify(`opening ${this.#root} in nvim-tree…`);
-		const result = await launchNvimTree(this.#context.tui, this.#root);
+		const result = await launchNvimTree(this.#context.ui, this.#root);
 		if (result.error) {
 			this.#message = result.error;
 			this.#context.refresh();
@@ -328,7 +328,7 @@ export class FilesTab implements EditorTab {
 	async #openFile(match: SearchMatch): Promise<void> {
 		this.#message = undefined;
 		this.#context.notify(`opening ${match.relPath} in ${editorName()}…`);
-		const result = await launchEditor(this.#context.tui, match.path);
+		const result = await launchEditor(this.#context.ui, match.path);
 		if (result.error) {
 			this.#message = result.error;
 			this.#context.refresh();

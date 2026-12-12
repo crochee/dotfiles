@@ -145,8 +145,9 @@ globalThis.ompWorkbench?.registerTab({
 ```
 
 `context` carries the session host (`ctx`, optional `switchSession` and
-`dropSession`), the live theme, the TUI, an `exec` runner, the session state
-(`working` / `idle`), and `refresh`, `notify`, and `close` helpers.
+`dropSession`), the live theme, the extension UI host (`ui`: `requestRender`,
+`size`, `suspend`), an `exec` runner, the session state (`working` / `idle`),
+and `refresh`, `notify`, and `close` helpers.
 
 A page may also implement `keys()` (the key bar and the key map), `activate()`
 (reload the page's data when it becomes visible), and `capturesKeys()` (true
@@ -154,13 +155,14 @@ while the page owns the keyboard, such as a text prompt).
 
 ## Typecheck
 
-The plugin imports omp's own packages, which are not published to npm:
+The plugin imports omp's own packages, which are published on npm at the
+host's version:
 
 ```sh
-bun add -d typescript @types/node
+bun add -d typescript @types/node @oh-my-pi/pi-tui @oh-my-pi/pi-coding-agent
 bunx tsc -p tsconfig.json
 ```
 
-`tsconfig.json` maps `@oh-my-pi/pi-tui` and `@oh-my-pi/pi-coding-agent` to the
-copies omp installs under `~/.local/share/omp/plugins/node_modules` (four
-levels up from this directory).
+`tsconfig.json` maps both packages to `./node_modules`. Run the install in a
+scratch copy when the plugin lives in a chezmoi source tree, so the deployed
+`~/.omp` directory never gets a `node_modules`.

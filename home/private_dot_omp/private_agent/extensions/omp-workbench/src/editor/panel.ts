@@ -5,16 +5,16 @@
  * normal screen is left untouched and the session keeps working while the
  * surface is open. Esc hands the terminal back to the prompt.
  */
-import { type Component, Key, type TUI, matchesKey } from "@oh-my-pi/pi-tui";
-import type { Theme } from "@oh-my-pi/pi-tui/theme";
+import type { ExtensionRows, ExtensionTheme, ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
 import { fit, padTo, sectionHeader } from "../ui/chrome";
+import { matchesKey } from "../keys";
 import type { SessionHost } from "../sessions/host";
 import type { EditorKey, EditorTab, EditorTabContext, EditorTabDefinition, ExecRunner } from "./tab";
 
 export interface EditorPanelOptions {
 	host: SessionHost;
-	tui: TUI;
-	theme: Theme;
+	ui: ExtensionUiHost;
+	theme: ExtensionTheme;
 	done: (result: undefined) => void;
 	exec: ExecRunner;
 	tabDefinitions: readonly EditorTabDefinition[];
@@ -31,10 +31,10 @@ const SURFACE_KEYS: readonly EditorKey[] = [
 	{ key: "esc", short: "esc close", description: "close the surface" },
 ];
 
-export class EditorPanel implements Component {
+export class EditorPanel implements ExtensionRows {
 	readonly #host: SessionHost;
-	readonly #tui: TUI;
-	readonly #theme: Theme;
+	readonly #ui: ExtensionUiHost;
+	readonly #theme: ExtensionTheme;
 	readonly #done: (result: undefined) => void;
 	readonly #definitions: readonly EditorTabDefinition[];
 	/** Pages are built when they are first shown; the tab strip needs no instance. */
@@ -47,7 +47,7 @@ export class EditorPanel implements Component {
 
 	constructor(options: EditorPanelOptions) {
 		this.#host = options.host;
-		this.#tui = options.tui;
+		this.#ui = options.ui;
 		this.#theme = options.theme;
 		this.#done = options.done;
 		this.#definitions = options.tabDefinitions;
@@ -55,12 +55,12 @@ export class EditorPanel implements Component {
 		this.#context = {
 			host: options.host,
 			theme: options.theme,
-			tui: options.tui,
+			ui: options.ui,
 			exec: options.exec,
-			refresh: () => this.#tui.requestRender(),
+			refresh: () => this.#ui.requestRender(),
 			notify: message => {
 				this.#message = message;
-				this.#tui.requestRender();
+				this.#ui.requestRender();
 			},
 			close: () => this.#close(),
 			sessionState: () => (this.#host.ctx.isIdle() ? "idle" : "working"),
@@ -72,7 +72,7 @@ export class EditorPanel implements Component {
 	render(width: number): readonly string[] {
 		const total = Math.max(24, width);
 		const rows: string[] = [];
-		const bodyHeight = Math.max(1, this.#tui.terminal.rows - 4);
+		const bodyHeight = Math.max(1, this.#ui.size().rows - 4);
 		rows.push(this.#header(total));
 		rows.push(this.#tabStrip(total));
 		const body = this.#help
@@ -94,39 +94,39 @@ export class EditorPanel implements Component {
 
 		// A page that owns the keyboard (a text prompt) gets everything first.
 		if (tab?.capturesKeys?.() && tab.handleInput?.(data)) {
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
-		if (matchesKey(data, Key.ctrl("c")) || matchesKey(data, Key.alt("b"))) {
+		if (matchesKey(data, "ctrl+c") || matchesKey(data, "alt+b")) {
 			this.#close();
 			return;
 		}
-		if (matchesKey(data, Key.escape)) {
+		if (matchesKey(data, "escape")) {
 			// The page may want the escape (to clear its filter) before the
 			// surface gives up the terminal.
 			if (tab?.handleInput?.(data)) {
-				this.#tui.requestRender();
+				this.#ui.requestRender();
 				return;
 			}
 			this.#close();
 			return;
 		}
-		if (matchesKey(data, Key.tab)) {
+		if (matchesKey(data, "tab")) {
 			this.#select(this.#index + 1);
 			return;
 		}
-		if (matchesKey(data, Key.shift("tab"))) {
+		if (matchesKey(data, "shift+tab")) {
 			this.#select(this.#index - 1);
 			return;
 		}
 		if (this.#help) {
 			this.#help = false;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		if (data === "?") {
 			this.#help = true;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		// The page jump is the surface's own key, so it is claimed before the
@@ -137,13 +137,9 @@ export class EditorPanel implements Component {
 			return;
 		}
 		if (tab?.handleInput?.(data)) {
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
-	}
-
-	invalidate(): void {
-		// Pages own their caches; nothing to invalidate here.
 	}
 
 	dispose(): void {
@@ -236,6 +232,6 @@ export class EditorPanel implements Component {
 		if (next === this.#index) return;
 		this.#index = next;
 		this.#tab(next)?.activate?.();
-		this.#tui.requestRender();
+		this.#ui.requestRender();
 	}
 }

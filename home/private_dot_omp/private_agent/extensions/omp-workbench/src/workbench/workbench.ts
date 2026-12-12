@@ -7,17 +7,11 @@
  * outline of its transcript. Actions: switch to a session, delete one,
  * refresh the list, read the key map.
  */
-import {
-	type Component,
-	Key,
-	type SelectItem,
-	type SelectListRenderItemContext,
-	SelectList,
-	type TUI,
-	getSelectListTheme,
-	matchesKey,
-} from "@oh-my-pi/pi-tui";
-import type { Theme } from "@oh-my-pi/pi-tui/theme";
+import type {
+	ExtensionRows,
+	ExtensionTheme,
+	ExtensionUiHost,
+} from "@oh-my-pi/pi-coding-agent";
 import {
 	badge,
 	bottomBorder,
@@ -39,11 +33,17 @@ import type { SessionHost } from "../sessions/host";
 import { loadSessions, type SessionRow, type SessionScope } from "../sessions/source";
 import { readSessionOutline, type SessionOutline } from "../sessions/outline";
 import { loadState, saveState } from "../state";
+import { matchesKey } from "../keys";
+import {
+	SelectList,
+	type SelectItem,
+	type SelectListRenderItemContext,
+} from "./select-list";
 
 export interface WorkbenchOptions {
 	host: SessionHost;
-	tui: TUI;
-	theme: Theme;
+	ui: ExtensionUiHost;
+	theme: ExtensionTheme;
 	done: (result: undefined) => void;
 }
 
@@ -67,10 +67,10 @@ const HELP_LINES: readonly (readonly [string, string])[] = [
 	["esc", "close the workbench"],
 ];
 
-export class WorkbenchPanel implements Component {
+export class WorkbenchPanel implements ExtensionRows {
 	readonly #host: SessionHost;
-	readonly #tui: TUI;
-	readonly #theme: Theme;
+	readonly #ui: ExtensionUiHost;
+	readonly #theme: ExtensionTheme;
 	readonly #done: (result: undefined) => void;
 	readonly #list: SelectList;
 	#scope: SessionScope = "all";
@@ -98,15 +98,14 @@ export class WorkbenchPanel implements Component {
 
 	constructor(options: WorkbenchOptions) {
 		this.#host = options.host;
-		this.#tui = options.tui;
+		this.#ui = options.ui;
 		this.#theme = options.theme;
 		this.#done = options.done;
 		this.#currentProject = options.host.ctx.cwd;
-		this.#list = new SelectList([], 10, getSelectListTheme(), {
+		this.#list = new SelectList([], 10, {
 			emptyText: "No sessions",
 			noMatchText: "No matching sessions",
 			renderItem: context => this.#renderItem(context),
-			measureItem: context => this.#renderItem(context).length,
 			filterItems: (items, query) => this.#filterItems(items, query),
 		});
 		this.#list.onSelectionChange = item => this.#onSelection(item);
@@ -118,14 +117,14 @@ export class WorkbenchPanel implements Component {
 			void this.#switchTo(item.value);
 		};
 		this.#list.onCancel = () => this.#close();
-		this.#list.setMaxVisible(Math.max(5, this.#tui.terminal.rows - 7));
+		this.#list.setMaxVisible(Math.max(5, this.#ui.size().rows - 7));
 		void this.#reload();
 	}
 
 	render(width: number): readonly string[] {
 		const theme = this.#theme;
 		const total = Math.max(40, width);
-		const height = Math.max(10, this.#tui.terminal.rows);
+		const height = Math.max(10, this.#ui.size().rows);
 		const contentRows = Math.max(1, height - 4);
 		// The list keeps its own scroll budget; a resized terminal changes it.
 		this.#list.setMaxVisible(Math.max(5, height - 7));
@@ -162,57 +161,49 @@ export class WorkbenchPanel implements Component {
 		if (this.#closed) return;
 		if (this.#help) {
 			this.#help = false;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		if (this.#confirming) {
 			this.#handleConfirmInput(data);
 			return;
 		}
-		if (
-			matchesKey(data, Key.escape) ||
-			matchesKey(data, Key.ctrl("c")) ||
-			matchesKey(data, Key.alt("w"))
-		) {
+		if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c") || matchesKey(data, "alt+w")) {
 			this.#close();
 			return;
 		}
 		if (data === "?") {
 			this.#help = true;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
-		if (matchesKey(data, Key.ctrl("r"))) {
+		if (matchesKey(data, "ctrl+r")) {
 			void this.#reload();
 			return;
 		}
-		if (matchesKey(data, Key.ctrl("s"))) {
+		if (matchesKey(data, "ctrl+s")) {
 			void this.#switchTo(this.#list.getSelectedItem()?.value);
 			return;
 		}
-		if (matchesKey(data, Key.ctrl("d"))) {
+		if (matchesKey(data, "ctrl+d")) {
 			this.#deleteSelected();
 			return;
 		}
-		if (matchesKey(data, Key.tab)) {
+		if (matchesKey(data, "tab")) {
 			void this.#toggleScope();
 			return;
 		}
-		if (matchesKey(data, Key.pageUp)) {
+		if (matchesKey(data, "pageUp")) {
 			this.#detailScroll = Math.max(0, this.#detailScroll - 5);
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
-		if (matchesKey(data, Key.pageDown)) {
+		if (matchesKey(data, "pageDown")) {
 			this.#detailScroll += 5;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		this.#list.handleInput(data);
-	}
-
-	invalidate(): void {
-		this.#list.invalidate();
 	}
 
 	dispose(): void {
@@ -283,8 +274,8 @@ export class WorkbenchPanel implements Component {
 		if (context.item.value.startsWith("group:")) {
 			const project = context.item.value.slice("group:".length);
 			const marker = this.#isOpen(project)
-				? theme.fg("accent", theme.symbol("nav.collapse"))
-				: theme.fg("muted", theme.symbol("nav.expand"));
+				? theme.fg("accent", theme.symbols.symbol("nav.collapse"))
+				: theme.fg("muted", theme.symbols.symbol("nav.expand"));
 			const current = project === this.#currentProject ? theme.fg("accent", " ●") : "";
 			const label = context.selected ? theme.bold(theme.fg("accent", project)) : theme.fg("text", project);
 			const count = theme.fg("muted", context.item.description ?? "");
@@ -292,7 +283,7 @@ export class WorkbenchPanel implements Component {
 		}
 		const row = this.#rowByPath.get(context.item.value);
 		if (!row) return [context.item.label];
-		const cursor = context.selected ? theme.fg("accent", theme.symbol("nav.cursor")) : " ";
+		const cursor = context.selected ? theme.fg("accent", theme.symbols.symbol("nav.cursor")) : " ";
 		const dot = theme.fg(statusColor(row.status), "•");
 		const title = context.selected ? theme.bold(theme.fg("accent", row.title)) : theme.fg("text", row.title);
 		const time = theme.fg("muted", row.modified > 0 ? timeAgo(row.modified) : "-");
@@ -397,7 +388,7 @@ export class WorkbenchPanel implements Component {
 			this.#outlineFor = undefined;
 			this.#outline = { items: [], truncated: false };
 			this.#detailScroll = 0;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		this.#selectedProject = undefined;
@@ -406,7 +397,7 @@ export class WorkbenchPanel implements Component {
 		if (this.#outlineFor === path) return;
 		this.#outlineFor = path;
 		this.#outline = { items: [], truncated: false };
-		this.#tui.requestRender();
+		this.#ui.requestRender();
 		void this.#loadOutline(path);
 	}
 
@@ -415,7 +406,7 @@ export class WorkbenchPanel implements Component {
 		const outline = await readSessionOutline(path);
 		if (generation !== this.#generation || this.#outlineFor !== path) return;
 		this.#outline = outline;
-		this.#tui.requestRender();
+		this.#ui.requestRender();
 	}
 
 	async #reload(): Promise<void> {
@@ -425,7 +416,7 @@ export class WorkbenchPanel implements Component {
 		this.#outlineFor = undefined;
 		this.#outline = { items: [], truncated: false };
 		this.#detailScroll = 0;
-		this.#tui.requestRender();
+		this.#ui.requestRender();
 		try {
 			const rows = await loadSessions({
 				scope: this.#scope,
@@ -446,7 +437,7 @@ export class WorkbenchPanel implements Component {
 		} finally {
 			if (generation === this.#generation) {
 				this.#loading = false;
-				this.#tui.requestRender();
+				this.#ui.requestRender();
 			}
 		}
 	}
@@ -495,7 +486,7 @@ export class WorkbenchPanel implements Component {
 	#toggleGroup(project: string): void {
 		this.#groupState.set(project, this.#isOpen(project) ? "closed" : "open");
 		this.#list.setItems(this.#buildItems(this.#rows));
-		this.#tui.requestRender();
+		this.#ui.requestRender();
 		void this.#persistGroups();
 	}
 
@@ -582,19 +573,19 @@ export class WorkbenchPanel implements Component {
 		if (!row) return;
 		if (row.current) {
 			this.#notice = "That is the session you are already running.";
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		const switchSession = this.#host.switchSession;
 		if (!switchSession) {
 			this.#notice = "Switching sessions needs the /workbench command (shortcuts cannot switch).";
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		const result = await switchSession.call(this.#host, path);
 		if (result.cancelled) {
 			this.#notice = "Switch cancelled.";
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		this.#close();
@@ -607,16 +598,16 @@ export class WorkbenchPanel implements Component {
 		if (!row) return;
 		if (row.current) {
 			this.#notice = "The running session cannot be deleted from here.";
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		if (!this.#host.dropSession) {
 			this.#notice = "Deleting sessions needs the /workbench command.";
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		this.#confirming = { path, title: row.title };
-		this.#tui.requestRender();
+		this.#ui.requestRender();
 	}
 
 	#handleConfirmInput(data: string): void {
@@ -626,9 +617,9 @@ export class WorkbenchPanel implements Component {
 			if (target) void this.#deleteSession(target.path);
 			return;
 		}
-		if (data === "n" || data === "N" || matchesKey(data, Key.escape)) {
+		if (data === "n" || data === "N" || matchesKey(data, "escape")) {
 			this.#confirming = undefined;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 		}
 	}
 
@@ -639,7 +630,7 @@ export class WorkbenchPanel implements Component {
 			await dropSession.call(this.#host, path);
 		} catch (error) {
 			this.#notice = `Delete failed: ${error instanceof Error ? error.message : String(error)}`;
-			this.#tui.requestRender();
+			this.#ui.requestRender();
 			return;
 		}
 		await this.#reload();
