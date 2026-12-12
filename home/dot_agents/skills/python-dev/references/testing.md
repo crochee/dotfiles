@@ -467,6 +467,7 @@ drift. Assert the **invariant**; provider failure is its own risk.
   truncated stream surfaces as an error. `agentverify` packages fault injection, live sampling and
   judge calibration when the agent loop itself is under test.
 - **Hypothesis generates the inputs; the invariant is the oracle.**
+- **Pin `llm-mock` and `agentverify`**: both are young; `respx` plus VCR.py is the fallback.
 - **Only the probe sees drift in the provider**; it alerts and never blocks a merge.
 
 ## E2E

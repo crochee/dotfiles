@@ -216,7 +216,7 @@ to `contains("amount")`. Assert the **invariant**; treat provider failure as its
 
 | Layer | Blocks the PR | What it proves | Tool |
 |---|---|---|---|
-| Record/replay | Yes | The real client, serde and SSE consumption run offline and deterministically | Committed JSON/SSE fixtures replayed by `wiremock` |
+| Record/replay | Yes | The real client, serde and SSE parsing run offline and deterministically | Committed JSON/SSE fixtures replayed by `wiremock` |
 | Protocol stub | Yes | Request shape, tool calls, error branches | `llmposter` (OpenAI/Anthropic/Gemini) or `wiremock` |
 | Invariants | Yes | Shape and business rules hold, not wording | `serde` + `jsonschema` + explicit checks |
 | Resilience | Yes, or a dedicated suite | `429`/`5xx`/timeout/stream cut → retry, bounded backoff, degrade, fail closed | `llmposter` failure injection and streaming chaos; `tokio::time::pause` |
@@ -234,6 +234,7 @@ to `contains("amount")`. Assert the **invariant**; treat provider failure as its
   assert the attempt count and a bounded backoff with `tokio::time::pause`, and that a stream cut
   surfaces as an error rather than a partial success.
 - **Inputs are generated, not outputs** — `proptest` drives the invariant.
+- **Pin `llmposter`**: it is pre-1.0; keep `wiremock` plus committed fixtures as the fallback.
 - **Only the scheduled probe sees provider drift**; it alerts, and it never blocks a merge.
 
 ## Table-driven tests with rstest

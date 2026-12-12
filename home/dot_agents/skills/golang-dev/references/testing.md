@@ -279,6 +279,8 @@ drift. Assert the **invariant**; provider failure is its own risk.
   `synctest`, assert the backoff is bounded; a truncated SSE stream must surface as an error, not a
   partial success.
 - **The generator feeds inputs, not expected outputs** — the invariant is the oracle.
+- **Pin `httptape` and `mockllm`**: both are young; keep `httptest` plus your own committed tape JSON
+  as the fallback.
 - **Only the scheduled probe observes provider drift**; it alerts rather than blocks.
 
 ## Test doubles: hand-written fakes first
