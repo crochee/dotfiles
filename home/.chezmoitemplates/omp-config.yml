@@ -17,6 +17,10 @@ modelRoles:
   default: minimax-code-cn/MiniMax-M4:high
 
 retry:
+  # Only quota exhaustion may leave the default model. The built-in cooldown
+  # revert and the 5-hour window switch both return to it.
+  fallbackOn: usage-limit
+  fallbackRevertPolicy: cooldown-expiry
   fallbackChains:
     default:
       - zai/glm-5.4
