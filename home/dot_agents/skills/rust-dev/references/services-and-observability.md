@@ -19,8 +19,8 @@ Standard Tokio-native production stack (pure-Rust TLS via `rustls` avoids OpenSS
 |---|---|---|
 | HTTP server & routing | `axum` 0.8 + `hyper` 1.x | Macro-free extractors, native `tower::Service` composition |
 | Middleware | `tower` + `tower-http` | Shared across `axum` and `tonic`: timeouts, tracing, compression, limits |
-| gRPC | `tonic` + `prost` | Shares `hyper`/`tower`/`tokio` with `axum` |
-| Outbound HTTP | `reqwest` (`rustls-tls`, no default OpenSSL) | Pooled HTTP/1.1 + HTTP/2 client |
+| gRPC | `tonic` 0.14 + `tonic-prost` + `prost` (build: `tonic-prost-build`) | Shares `hyper`/`tower`/`tokio` with `axum`; tonic 0.14 has no built-in prost codec |
+| Outbound HTTP | `reqwest` 0.13 (`default-tls` = rustls + aws-lc-rs, no OpenSSL by default; 0.12: `rustls-tls`) | Pooled HTTP/1.1 + HTTP/2 client |
 | Async SQL | `sqlx` (or `diesel` / `diesel-async`) | Compile-time query verification + offline `.sqlx/` cache |
 | Retries | `backon` | Composable exponential backoff with jitter |
 | Observability | `tracing` + `tracing-subscriber` + `opentelemetry` + `metrics` | Async-aware spans, structured JSON logs, OTLP traces/metrics |
@@ -31,9 +31,9 @@ Bare `axum` defaults are prototype defaults, not production defaults:
 
 | Layer | Bare default | Production baseline | What breaks if omitted |
 |---|---|---|---|
-| **Request body limit** | 2 MiB on `Json`/`Bytes`; **unbounded** on `Request::into_body()` | Global `DefaultBodyLimit::max(256 * 1024)` + tighter per-route cap (e.g., 16 KiB on `/login`), explicit higher cap only on uploads | Single `POST` exhausts RAM |
-| **Keep-alive / header timeout** | `hyper` `header_read_timeout` (30s) races reverse proxy | Set reverse-proxy keep-alive **strictly shorter** than server idle/header timeout (e.g., proxy 20s vs server 30s) | Intermittent proxy `502` on idle connection reuse |
-| **Per-request deadline** | None | `tower_http::timeout::TimeoutLayer` on normal API router; keep SSE/WebSocket routes **outside** `TimeoutLayer` | Hung upstream pins slots forever, or SSE streams die at 15s |
+| **Request body limit** | 2 MiB on `Json`/`Bytes`; **unbounded** on `Request::into_body()` or `Body::poll_frame` | Global `tower_http::limit::RequestBodyLimitLayer::new(256 * 1024)` for every consumer + per-route `DefaultBodyLimit::max(...)` (e.g., 16 KiB on `/login`), explicit higher cap only on uploads | Single `POST` exhausts RAM |
+| **Keep-alive / header timeout** | No timer installed by `axum::serve`; hyper's 30s `header_read_timeout` is disabled (warns and returns `None`) | Run `hyper_util::server::conn::auto::Builder` with `.http1().timer(TokioTimer::new()).header_read_timeout(...)`, or rely on proxy/LB idle timeouts; set reverse-proxy keep-alive **strictly shorter** than the configured timeout | Idle connection reuse `502`s or Slowloris exposure |
+| **Per-request deadline** | None | `tower_http::timeout::TimeoutLayer` on normal API router (covers response future/headers, not body transfer); use `RequestBodyTimeoutLayer`/`RequestBodyDeadlineLayer` and `ResponseBodyTimeoutLayer`/`ResponseBodyDeadlineLayer` for streaming bodies. Keep SSE/WebSocket routes **outside** `TimeoutLayer` | Hung upstream pins slots forever, or SSE streams die at 15s |
 | **Overload admission** | Unbounded task spawn | Bounded `Arc<tokio::sync::Semaphore>` returning `503` + `Retry-After` on `try_acquire_owned()` miss | Latency collapse / OOM kill under burst |
 | **Error responses** | Plain-text rejections (`JsonRejection`) | Unified `AppError` implementing `IntoResponse` with structured JSON envelope; log internal error, return sanitized message | Internal SQL/stack traces leak on `500` |
 | **Shared state** | — | Single cheaply `Clone` `AppState(Arc<Inner>)` via `State<AppState>` (`M-SERVICES-CLONE`) `[MSRG]` | Infectious `Arc<...>` everywhere |
@@ -45,7 +45,7 @@ use std::{sync::Arc, time::Duration};
 use axum::{extract::DefaultBodyLimit, http::StatusCode, routing::get, Router};
 use tokio::sync::Semaphore;
 use tower::ServiceBuilder;
-use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
+use tower_http::{limit::RequestBodyLimitLayer, timeout::TimeoutLayer, trace::TraceLayer};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -62,6 +62,7 @@ pub fn build_router(state: AppState) -> Router {
                     StatusCode::GATEWAY_TIMEOUT,
                     Duration::from_secs(15),
                 ))
+                .layer(RequestBodyLimitLayer::new(256 * 1024))
                 .layer(DefaultBodyLimit::max(256 * 1024)),
         );
 
@@ -125,13 +126,13 @@ Wire a single shutdown sequence with a bounded ceiling:
       .await?;
   ```
 - **Behind PgBouncer in transaction mode, protocol-level prepared statements break:** sqlx caches statements per connection (`statement_cache_capacity`), but a transaction-pooled session is a different backend on the next statement. Choose deliberately: session pooling, PgBouncer `max_prepared_statements`, or a disabled statement cache — and test the choice against your sqlx version, because cache-disabled paths have had both correctness and server-memory regressions.
-- **Set server-side timeouts as well as client ones:** `statement_timeout` and `idle_in_transaction_session_timeout` via connect options (`options=-c statement_timeout=5000`) stop a runaway query or a leaked transaction from pinning a pool slot forever.
+- **Set server-side timeouts as well as client ones:** `PgConnectOptions::new().options([("statement_timeout", "5000"), ("idle_in_transaction_session_timeout", "10000")])` (typed builder from sqlx-postgres; URL-encode if using a DSN) stops a runaway query or leaked transaction pinning a pool slot forever.
 - **Retry only what the database says is retryable:** under `SERIALIZABLE`/`REPEATABLE READ`, a conflict returns SQLSTATE `40001`; wrap that transaction in a bounded retry loop with backoff, and make the work idempotent so a client retry cannot double-apply it.
 - **Size the pool from the database's limit:** `replicas × max_connections` must stay below Postgres `max_connections` minus the superuser reserve; behind an external pooler keep the app pool small (≈5–10) and let the pooler multiplex.
 - **Compile-time checked queries + offline CI:** Prefer `sqlx::query_as!` for static queries and commit `.sqlx/` via `cargo sqlx prepare --workspace` so CI builds with `SQLX_OFFLINE=true` without needing a live database at compile time. For dynamic predicates/filters, use `sqlx::QueryBuilder` with bound parameters — never `format!` SQL strings.
 - **Never hold a DB connection or transaction across external network I/O:** An open transaction waiting on a slow webhook or third-party HTTP call starves the connection pool and holds row locks. Commit the domain mutation + an outbox event row in one short transaction, and dispatch the external call asynchronously from an outbox worker.
 - **SQLx cancellation safety:** Dropping a future holding an uncommitted `sqlx::Transaction` rolls it back lazily on the pool's background cleanup — avoid cancelling transactions mid-flight inside `select!`.
-- **`PgListener::try_recv()` over `recv()`:** When Postgres drops an idle `LISTEN` connection, `sqlx` reconnects transparently and `recv()` hides the disconnect, silently dropping `NOTIFY` events emitted during the gap. Use `try_recv()` (`Ok(None)` signals a reconnect gap) and reconcile state on reconnect.
+- **`PgListener::try_recv().await` over `recv()`:** When Postgres drops an idle `LISTEN` connection, `sqlx` reconnects transparently (`eager_reconnect` defaults to true) and `recv()` can hide the disconnect, silently dropping `NOTIFY` events emitted during the gap. Use `try_recv().await?` (`Ok(None)` signals a reconnect gap) and reconcile state on reconnect.
 - **Read-through cache `.await` races:** Because an async handler can suspend across `.await`, a stale cache-miss fetch can resume *after* a concurrent invalidation/revocation and re-populate stale data. Stamp cache entries with a monotonic epoch/generation counter or version and refuse to write older generations.
 - **Migrations:** Keep migrations forward-only and expand-and-contract for zero-downtime deploys; test migrations on a real database using `#[sqlx::test]` or `testcontainers`.
 
@@ -139,7 +140,7 @@ Wire a single shutdown sequence with a bounded ceiling:
 
 - **Libraries emit events; only the binary installs the subscriber.** Never call `tracing_subscriber::fmt::init()` in a library crate. `[MSRG]`
 - **Structured fields, never string interpolation:** Use `tracing::info!(order_id = %id, latency_ms, "order accepted")` so log pipelines index fields without regex parsing and avoid allocating on disabled levels. `[MSRG]`
-- **Propagate spans across `tokio::spawn` explicitly:** Spans are task-local, NOT inherited automatically across `tokio::spawn`! Attach the current span with `.instrument(tracing::Span::current())` (or `.in_current_span()`):
+- **Propagate spans across `tokio::spawn` explicitly:** tracing's current-span context is thread-local, NOT inherited automatically across `tokio::spawn`. Attach the current span with `.instrument(tracing::Span::current())` (or `.in_current_span()`):
 
 ```rust
 use tracing::Instrument;
@@ -152,7 +153,7 @@ tokio::spawn(run_job(id).instrument(span));
 - **Hot-path telemetry (`M-LOG-OVERHEAD`):** Do not emit per-item `debug!`/`trace!` inside tight loops; emit one summary event per batch or increment an atomic counter/metric.
 - **Continuous profiling for anything with an SLO:** a sampling profiler (Pyroscope/Parca with the `pprof` crate, or an eBPF agent) attributes a live latency regression to a function without reproducing it locally; sample around 100 Hz and keep labels bounded. `[MSRG]`
 - **Flush OpenTelemetry providers on shutdown:** OTLP batch exporters buffer spans/metrics in memory; call `tracer_provider.shutdown()` and `meter_provider.shutdown()` during graceful shutdown or the last batch is lost on exit.
-- **Compose subscriber layers cleanly:** Stack `tracing_subscriber::registry()` with `EnvFilter` (`RUST_LOG`), a JSON fmt layer in production (compact pretty layer in dev), and `tracing_opentelemetry::layer()` for distributed traces.
+- **Compose subscriber layers cleanly:** Stack `tracing_subscriber::registry()` with `EnvFilter` (`RUST_LOG`), a JSON fmt layer in production (compact pretty layer in dev), and `tracing_opentelemetry::layer().with_tracer(tracer)` for distributed traces — a bare `layer()` wraps a `NoopTracer`. Name `opentelemetry_sdk` and `opentelemetry-otlp`; call `SdkTracerProvider::shutdown()` and `SdkMeterProvider::shutdown()` during graceful shutdown and handle errors.
 
 ## Configuration and health probes
 
@@ -175,12 +176,12 @@ Telemetry that nobody has verified is decoration. Instrument the signals below, 
 | Runtime health | `tokio_metrics` / `tokio-console` task counts, poll times, blocking-pool queue depth | Distinguishes "slow code" from "starved executor" |
 | Resource use | Process RSS, open FDs, CPU throttling | Leak and limit diagnosis (see soak testing in [testing.md](testing.md#load-stress-and-soak-testing)) |
 
-**Label discipline (cardinality is a production incident waiting to happen):** never label with user IDs, request IDs, raw URL paths, email addresses, or unbounded error messages. Use route templates (`/users/:id`) and error *classes*, and keep traces/logs as the unbounded channel instead.
+**Label discipline (cardinality is a production incident waiting to happen):** never label with user IDs, request IDs, raw URL paths, email addresses, or unbounded error messages. Use route templates (`/users/{id}` in axum 0.8; axum rejects `:id`) and error *classes*, and keep traces/logs as the unbounded channel instead.
 
 **SLOs and alerting:**
 
 - Define an SLO per user-facing journey (availability and latency), not per host: e.g. "99.9% of `POST /checkout` succeed within 500 ms over 28 days".
-- Alert on **error-budget burn**, multi-window (e.g. 2% budget in 1h at 14.4× burn for a page, 5% in 6h at 6× for a ticket) rather than on instantaneous thresholds, which either page on noise or miss slow bleeds.
+- Alert on **error-budget burn**, multi-window: a fast window pages (14.4× burn over 1h **and** 5m confirmation) and a slow window files a ticket (6× over 6h **and** 30m) rather than instantaneous thresholds, which either page on noise or miss slow bleeds.
 - Page only on **symptoms users feel** (SLO burn, smoke probe failing); file tickets for causes (high CPU, a saturated pool, a noisy dependency).
 - Every alert rule ships with a **runbook link** and an owner. An alert without a runbook is a page to nobody.
 - Keep rules and dashboards in version control (Prometheus rule files, provisioned dashboard JSON/Jsonnet), reviewed like code.

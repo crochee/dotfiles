@@ -32,7 +32,7 @@ Two rules: **deny by default** (unknown route, unknown field, unknown audience, 
 
 Every unbounded input is a denial-of-service waiting for a client. `[ASVS]`
 
-- **Cap the request before parsing it:** `DefaultBodyLimit::max(...)` in `axum`, `tonic` `max_decoding_message_size`, and an explicit cap on query-string values and header counts.
+- **Cap the request before parsing it:** `tower_http::limit::RequestBodyLimitLayer` globally in `axum` (covers raw body consumers; `DefaultBodyLimit::max(...)` adds extractor-specific caps), `tonic` `max_decoding_message_size`, and an explicit cap on query-string values and header counts.
 - **Cap decompressed size, not just compressed size:** a 1 MB gzip body can inflate to gigabytes. Stream with a counter and abort past the limit.
 - **Cap nesting depth:** `serde_json`'s recursion limit (128 by default) is what stops a deeply nested array from overflowing the stack. Do not call `disable_recursion_limit()` on untrusted input; if you need deeper structures, use `serde_stacker`.
 - **Cap collection counts and string lengths in the DTO itself** (a `Vec` with a maximum, a `String` with a maximum), so the limit survives a refactor of the transport layer.
@@ -41,15 +41,23 @@ Every unbounded input is a denial-of-service waiting for a client. `[ASVS]`
 
 ## Secrets, zeroization and redaction
 
-- **Wrap secrets in a type that cannot be printed:** `secrecy::SecretString` / `SecretBox<T>` with an explicit `expose_secret()` call at the one place that needs the value. Derive nothing that formats it.
-- **Zeroize on drop where the platform allows:** `zeroize::Zeroizing<String>` or `#[derive(Zeroize, ZeroizeOnDrop)]`. Note the limit honestly — copies made by the allocator, the kernel, or a panic message are out of reach; zeroization reduces the window, it does not erase history.
+- **Wrap secrets in a type that cannot be printed:** `secrecy::SecretString` / `SecretBox<T>` with an explicit `expose_secret()` call (`use secrecy::ExposeSecret;`) at the one place that needs the value. Derive nothing that formats it.
+- **Zeroize on drop where the platform allows:** `zeroize::Zeroizing<String>` (defaults) or `zeroize = { version = "1.9", features = ["derive"] }` for `#[derive(Zeroize, ZeroizeOnDrop)]`. Note the limit honestly — copies made by the allocator, the kernel, or a panic message are out of reach; zeroization reduces the window, it does not erase history.
 - **Manual redacting `Debug` for every credential-bearing type, with a unit test asserting the secret never appears** (`M-PUBLIC-DEBUG`). `#[instrument(skip(secret))]` on every function that receives one.
 - **Keep secrets out of errors and panics:** an error body returned to a client must not carry the upstream URL with an embedded token, or a connection string with a password. Map to a stable public error at the edge.
 - **Source of truth:** environment variables or a mounted secret file only — never a value in `Cargo.toml`, a default in code, or a value committed to git. Validate presence at startup and fail closed; support rotation by reading the secret per use or per connection, not once into a `static`.
 
 ## Authentication, authorization and tokens
 
-- **Pin the algorithm when verifying a JWT.** `Validation::new(Algorithm::Ed25519)` (or RS256/ES256) and never let the token header choose it — algorithm confusion (`alg: none`, HS256-with-the-public-key) is the classic exploit. Also validate `exp`, `nbf`, `aud`, and `iss`; a token minted for another service is not a login.
+- **Pin the algorithm and require every claim when verifying a JWT** (`jsonwebtoken` 12; enable a backend such as `features = ["aws_lc_rs"]` or `rust_crypto`):
+```rust
+let mut validation = Validation::new(Algorithm::EdDSA); // no Ed25519 variant
+validation.validate_nbf = true;
+validation.set_required_spec_claims(&["exp", "nbf", "aud", "iss"]);
+validation.set_audience(&["my-api"]);
+validation.set_issuer(&["https://issuer.example"]);
+```
+  `jsonwebtoken` checks `header.alg` against `validation.algorithms`; its defaults require only `exp` and ignore `nbf`, `aud`, `iss` unless present/requested. Never let the token header choose the algorithm (`alg: none`, HS256-with-the-public-key are the classic exploits).
 - **Separate authentication from authorization, and check authorization per object.** "Is logged in" is not "may read invoice 42". Enforce ownership/tenant scoping in the query (`WHERE tenant_id = $1`), not in a post-fetch `if` — a missing check then returns zero rows instead of someone else's data.
 - **Constant-time comparison for tokens and MACs:** `subtle::ConstantTimeEq` (`a.ct_eq(b)`), never `==` on a secret. Hash API keys at rest and compare hashes.
 - **Sessions and cookies:** `HttpOnly`, `Secure`, `SameSite=Lax` (or `Strict`), a server-side session id with rotation on privilege change, and a short idle timeout. `#[serde(skip)]`-style omission of the cookie value from logs.
@@ -65,9 +73,9 @@ Every unbounded input is a denial-of-service waiting for a client. `[ASVS]`
 ## Cryptography policy
 
 - **No hand-rolled crypto, ever:** primitives and protocols come from maintained crates (`rustls`, `aws-lc-rs`/`ring`, `chacha20poly1305`, `aes-gcm`, `ed25519-dalek`). A bespoke construction is a finding, not an optimization. `[ASVS]`
-- **TLS:** `rustls` with the `aws-lc-rs` provider (FIPS-friendly) or `ring`; TLS 1.2 minimum, 1.3 preferred; never disable certificate verification "temporarily" — pin a CA bundle or a SPKI hash instead.
+- **TLS:** `rustls` with the `aws-lc-rs` provider or `ring`; TLS 1.2 minimum, 1.3 preferred; disabling verification "temporarily" is never acceptable — pin a CA bundle or SPKI hash. FIPS is a separate `fips` feature with CMake/Go/bindgen build requirements, not implied by `aws-lc-rs`.
 - **AEAD discipline:** never reuse a nonce with the same key; derive per-message keys from a counter or a random 96-bit nonce; never use ECB or unauthenticated CBC in new code.
-- **Randomness:** `OsRng` (`getrandom`) for keys, tokens, and nonces; a seeded PRNG is fine only for non-security jitter.
+- **Randomness:** `getrandom::fill(&mut buf)` (`getrandom` 0.4) for key material, tokens, and nonces; with `rand` 0.10 use `rand::rngs::SysRng` or `rand::rng()`. `OsRng` no longer exists in `rand` 0.10. A seeded PRNG is fine only for non-security jitter.
 - **Key rotation is a design requirement**, not an incident response: version your keys (`kid`), keep the previous key for a verification window, and make rotation a config change.
 
 ## Web-facing defaults: TLS, CORS, CSRF, headers
@@ -82,14 +90,14 @@ Every unbounded input is a denial-of-service waiting for a client. `[ASVS]`
 
 Any URL that originates from a user (webhook target, image proxy, import-by-URL) is an SSRF primitive. `[ASVS]`
 
-- **Allowlist scheme and host** (or resolve and reject private/link-local/loopback ranges *after* DNS resolution, re-checking on every redirect) — a blocklist of `127.0.0.1` misses `169.254.169.254`, `[::1]`, and DNS rebinding.
+- **Allowlist scheme and host**; resolve and reject private/link-local/loopback ranges after DNS resolution, then **pin the validated IP** with `reqwest::ClientBuilder::resolve`/`resolve_to_addrs` or a validating custom `dns_resolver` so the client cannot re-resolve to an internal address; revalidate every redirect. A blocklist of `127.0.0.1` misses `169.254.169.254`, `[::1]`, and DNS rebinding.
 - **Disable automatic redirects** (`redirect::Policy::none()`) or re-validate each hop; set a total timeout and a response-size cap by streaming, not by trusting `Content-Length`.
 - **Do not forward inbound credentials** to a user-supplied host; use a dedicated egress identity and log the destination host (not the full URL, which may carry a token).
 - **Prefer egress-proxy/allowlist at the network layer** for anything that must call arbitrary customer endpoints — application checks complement, never replace, network policy.
 
 ## Paths, files and SQL
 
-- **Path traversal:** never join user input onto a base path and open it. Use `cap_std::fs::Dir` (a capability handle that cannot escape its root), or canonicalize and verify the result still starts with the base directory. Reject `..` before canonicalizing, too — a symlink inside the root can still point out.
+- **Path traversal:** never join user input onto a base path and open it. Use `cap_std::fs::Dir::open` (capability handle; cannot escape its root), or canonicalize both base and target with `std::fs` and require `target.starts_with(&canonical_base)` while noting the check-to-open TOCTOU race. Lexically rejecting `..` is insufficient: a symlink inside the root can still point out.
 - **Temp files:** create with `tempfile` (unpredictable name, `0600`), never `std::env::temp_dir().join(user_input)`.
 - **SQL:** bind every value (`$1`), and build dynamic filters with `sqlx::QueryBuilder<Postgres>` that pushes bound parameters — never `format!` a predicate, even for an "internal" enum. Column/table names chosen from a fixed map, never from input.
 - **Object storage:** presigned URLs are authorization grants; scope them to one key, one method, and minutes, and never log the signature.

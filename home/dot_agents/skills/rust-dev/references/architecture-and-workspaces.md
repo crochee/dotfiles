@@ -17,7 +17,7 @@ For workspaces from ~10k to 1M LOC, keep a **virtual root `Cargo.toml`** and a *
 ```text
 repo/
 ├── Cargo.toml              # virtual manifest: [workspace], [workspace.package], [workspace.dependencies], [workspace.lints]
-├── Cargo.lock              # committed for apps/services; omitted for pure published libraries
+├── Cargo.lock              # commit for apps/services and any library whose CI uses --locked (or drop --locked in library gates)
 ├── rust-toolchain.toml     # pinned toolchain + components (clippy, rustfmt)
 ├── .cargo/config.toml      # linker, target flags, registry cooldowns
 ├── xtask/                  # repo automation in Rust (optional)
@@ -85,10 +85,11 @@ Cargo's compilation unit is the **crate** — splitting independent modules into
 Define lint policy once in the root manifest and inherit in every member with `[lints] workspace = true`. `[CARGO]` `[MSRG]`
 
 ```toml
-# Every crate starts safe; the -sys/-ffi crates override to "deny" in their own
-# [lints.rust] table (see unsafe-and-ffi.md — a forbidden lint cannot be relaxed in-crate).
+# Workspace starts every crate at "deny"; non-FFI crates add
+# #![forbid(unsafe_code)] at their crate root. A member with
+# [lints] workspace = true cannot override an inherited lint.
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 missing_debug_implementations = "warn"
 redundant_imports = "warn"
 redundant_lifetimes = "warn"
@@ -129,7 +130,7 @@ Never optimize compile times blind — measure the critical path first. `[CARGO]
 |---|---|---|
 | Slow full build / poor parallelism | `cargo build --timings` | HTML Gantt chart of long-pole crates blocking downstream units |
 | Slow single-crate codegen / huge binary | `cargo llvm-lines -p mycrate \| head -30` | Monomorphized generic functions producing the most LLVM IR lines |
-| Heavy third-party crate compile cost | `cargo bloat --time -j 1` or `cargo tree -d` | Slow dependencies and duplicate crate versions compiled twice |
+| Heavy third-party crate compile cost | `cargo build --timings` or `cargo tree -d` | Slow dependencies and duplicate crate versions compiled twice; `cargo bloat --release --crates` breaks down binary size |
 | Slow incremental CGU | `samply record cargo build` + `-Zhuman_readable_cgu_names=yes` | Which exact codegen unit dominates backend time |
 | Mystery rebuilds | `CARGO_LOG=cargo::core::compiler::fingerprint=info cargo check` | Why Cargo invalidated a crate's fingerprint (often a bad `build.rs` or env var) |
 
@@ -175,7 +176,7 @@ fn load_config_inner(path: &std::path::Path) -> Result<Config, Error> { todo!() 
 - **Isolate proc-macros and `serde`/`clap` derives** in leaf crates; avoid broad `#[derive(Serialize, Deserialize)]` on internal domain types that never cross a wire boundary.
 - **Discipline `build.rs`:** Always emit explicit `println!("cargo::rerun-if-changed=<path>");` — without it, Cargo re-runs `build.rs` whenever *any* file in the package changes, busting downstream fingerprints. `[CARGO]`
 - **Use `cargo check` and `bacon`** (replaces archived `cargo-watch`) for the inner edit loop; reserve full codegen/link for tests and runs.
-- **Optional nightly dev accelerators:** `-Zthreads=8` (parallel frontend) and `codegen-backend = "cranelift"` (`[profile.dev]`) speed up local debug iteration, with slower runtime code and nightly-only caveats. `[CARGO]`
+- **Optional nightly dev accelerators:** `-Zunstable-options --jobs-frontend=8` (parallel frontend; `-Zthreads` is a deprecated alias) and `codegen-backend = "cranelift"` (`[profile.dev]`) speed up local debug iteration, with slower runtime code and nightly-only caveats. `[CARGO]`
 
 ## Workspace feature unification and build caching
 
@@ -184,9 +185,9 @@ When different workspace members enable different feature subsets of shared depe
 | Mechanism | Toolchain | How it works |
 |---|---|---|
 | [`cargo-hakari`](https://docs.rs/cargo-hakari/latest/cargo_hakari/) | Stable | Generates a `workspace-hack` crate unifying common dep features across all members so every `cargo` command hits one artifact set |
-| `[resolver] feature-unification = "workspace"` | Nightly (`-Z`) | Built-in Cargo workspace-wide feature unification (verify member feature independence in CI separately) |
-| Build-dir layout v2 | Rust 1.100+ | Consistently hashes build-dir paths per config, preventing cache collisions across `--features` and git worktrees |
-| `CARGO_INCREMENTAL=0` in CI | Stable | Disables incremental cache overhead in ephemeral CI runners; smaller cache restore and faster clean builds |
+| `.cargo/config.toml` `[resolver] feature-unification = "workspace"` behind `-Z feature-unification` | Nightly | Built-in Cargo workspace-wide feature unification (verify member feature independence in CI separately) |
+| Build-dir layout v2 | Rust 1.100+ | Scopes intermediate artifacts under `build/<package>/<unit-id-hash>` (hash of build unit + inputs, so feature sets do not collide); tooling must use Cargo JSON messages, not paths. For shared caches across worktrees set `build.build-dir` with `{workspace-path-hash}` |
+| `CARGO_INCREMENTAL=0` in CI | Stable | Optional/legacy: Cargo 1.99+ already disables incremental compilation when `CI` is set; harmless to keep for older toolchains |
 | `sccache` + `Swatinem/rust-cache@v2` | Stable | Caches compiled `.rlib`/object artifacts across branches and developer machines |
 
 ## Automation with cargo xtask

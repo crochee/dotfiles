@@ -28,7 +28,7 @@ Optimize for **throughput (items per CPU cycle)** and batching rather than spinn
 
 ### Struct layout and padding
 
-- `#[repr(Rust)]` (the default) reorders fields to minimize padding; `#[repr(C)]` preserves source field order (order largest-alignment fields first in `#[repr(C)]` structs). `[REF]`
+- `#[repr(Rust)]` (the default) currently lets rustc reorder fields to minimize padding and use enum niches; these are implementation details, not FFI/serialization/size guarantees — use `#[repr(C)]`/`#[repr(transparent)]` or compile-time assertions at boundaries. `#[repr(C)]` preserves source field order (order largest-alignment fields first). `[REF]`
 - Guard hot struct sizes with compile-time assertions so accidental regressions fail the build:
   ```rust
   const _: () = assert!(std::mem::size_of::<HotEntry>() <= 64); // fits in one cache line
@@ -69,7 +69,7 @@ Heap allocation is the single most common runtime bottleneck in idiomatic Rust. 
 
 ### Global allocator in production applications
 
-Default system `malloc` varies wildly across platforms. **Critical warning for musl Linux (Alpine / static containers):** musl's `mallocng` suffers severe lock contention under multi-threaded allocation workloads — always replace it in multi-threaded services! `[PERF]`
+Default system `malloc` varies across platforms. musl's `mallocng` is a known contention concern under multi-threaded allocation workloads; replace it in allocation-heavy multithreaded services and static-musl containers, and measure the result on your workload. `[PERF]`
 
 | Allocator | Crate | Best for | Trade-off |
 |---|---|---|---|
@@ -84,11 +84,17 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 ### Scoped allocators (`std::alloc::Allocator`, Rust 1.100+)
 
-Rust 1.100 stabilized the core `std::alloc::Allocator` trait with `Vec::new_in`, `Vec::with_capacity_in`, and `Box::new_in`. Use scoped allocators (e.g., passing an arena allocator into `Vec::with_capacity_in(n, &arena)`) when hot subsystems need custom allocation locality without changing the global allocator.
+Rust 1.100 stabilized the core `std::alloc::Allocator` trait with `Vec::new_in`, `Vec::with_capacity_in`, and `Box::new_in`. Use scoped allocators when hot subsystems need custom allocation locality without changing the global allocator:
+
+```rust
+let mut v: Vec<u8, std::alloc::Global> = Vec::with_capacity_in(n, std::alloc::Global);
+```
+
+  `bumpalo::Bump` does **not** implement `std::alloc::Allocator` (3.20); use `bumpalo::collections::Vec`/`String` or write a sound `unsafe impl Allocator` wrapper. A custom allocator must uphold matching deallocation semantics.
 
 ## Collections and hashing
 
-- **Fast non-cryptographic hashers (`M-FAST-HASHER`):** `std::collections::HashMap` defaults to SipHash 1-3 for HashDoS resistance against untrusted keys. For internal maps with trusted or integer keys, switch to `foldhash::HashMap` (fast, default in modern `hashbrown`), `rustc_hash::FxHashMap` (fastest for integer/pointer keys), or `ahash::AHashMap`. **Never** use `FxHash` on attacker-controlled HTTP headers or query keys. `[PERF]` `[MSRG]`
+- **Fast non-cryptographic hashers (`M-FAST-HASHER`):** `std::collections::HashMap` defaults to SipHash 1-3 for HashDoS resistance against untrusted keys. For internal maps with trusted or integer keys, switch to `foldhash::HashMap` (fast, default in modern `hashbrown`), `rustc_hash::FxHashMap` (fastest for integer/pointer keys), or `ahash::AHashMap`. **Never** use `FxHash`, `foldhash`, or `ahash` on attacker-controlled HTTP headers, query keys, or JSON fields; use SipHash or a keyed cryptographic hasher for untrusted input. `[PERF]` `[MSRG]`
 - **Pick the right collection:**
   - Small sets (< ~16–32 items): linear scan over `Vec` / `SmallVec` often beats `HashMap` due to cache locality.
   - Ordered iteration / range queries / low memory overhead: `BTreeMap` (cache-friendly B-tree nodes).
@@ -101,7 +107,7 @@ Rust 1.100 stabilized the core `std::alloc::Allocator` trait with `Vec::new_in`,
 - **Zero-copy `serde`:** Borrow strings/bytes directly from the input buffer with `#[serde(borrow)]` (`Cow<'a, str>` handles escaped JSON strings cleanly where `&'a str` fails).
 - **Zero-copy binary protocols:**
   - [`zerocopy`](https://docs.rs/zerocopy/latest/zerocopy/) / [`bytemuck`](https://docs.rs/bytemuck/latest/bytemuck/): safe, alignment- and validity-checked transmutation between byte slices and `#[repr(C)]` packet structs (zero `unsafe` in your crate).
-  - [`rkyv`](https://docs.rs/rkyv/latest/rkyv/): zero-copy deserialization for archived structured data (validate untrusted bytes before access).
+  - [`rkyv`](https://docs.rs/rkyv/latest/rkyv/): zero-copy deserialization for archived structured data; if using `default-features = false`, enable `bytecheck` and validate untrusted bytes with `rkyv::access` (never `access_unchecked`).
 
 ## CPU optimization, bounds checks, SIMD and PGO
 
@@ -111,5 +117,5 @@ Rust 1.100 stabilized the core `std::alloc::Allocator` trait with `Vec::new_in`,
   - Avoid `#[inline(always)]` except for tiny measured hot wrappers — it bloats code size and hurts instruction cache.
   - Mark error-construction and rare fallback paths `#[cold]` + `#[inline(never)]` so the happy path stays tight in the instruction cache. `[PERF]`
 - **Target CPU (`M-TARGET-CPU`):** For fleet-deployed server binaries with known hardware (e.g., modern x86-64 servers), compile with `-C target-cpu=x86-64-v3` (AVX2/BMI2/FMA) in `.cargo/config.toml` rather than the 2003 x86-64 baseline. Never set `target-cpu=native` in reproducible release CI images unless the build host matches every deploy host. `[MSRG]`
-- **SIMD:** Rely on LLVM auto-vectorization on simple contiguous loops first (verify with `cargo-show-asm`); when explicit portable SIMD is required on stable Rust, use `wide` or `pulp` with runtime dispatch (`is_x86_feature_detected!`).
-- **PGO and BOLT:** For CPU-bound servers, compilers, or databases, Profile-Guided Optimization (`-Cprofile-generate` → representative workload → `llvm-profdata merge` → `-Cprofile-use`, automated via [`cargo-pgo`](https://github.com/Kobzol/cargo-pgo)) routinely yields 5–15% speedup with zero source changes; combine with BOLT for instruction-cache layout optimization. `[PERF]`
+- **SIMD:** Rely on LLVM auto-vectorization on simple contiguous loops first (verify with `cargo-show-asm`). For explicit runtime-dispatched SIMD on stable Rust, use `pulp` (`Arch::dispatch` / `#[pulp::with_simd]`) or manual `#[target_feature]` functions dispatched with `is_x86_feature_detected!`/`multiversion`; `wide` is build-time-only, and portable `std::simd` remains nightly-only on 1.100.
+- **PGO and BOLT:** For CPU-bound servers, compilers, or databases, Profile-Guided Optimization (`-Cprofile-generate` → representative workload → `llvm-profdata merge` → `-Cprofile-use`, automated via [`cargo-pgo`](https://github.com/Kobzol/cargo-pgo)) routinely yields 5–15% speedup with zero source changes. BOLT in `cargo-pgo` is experimental and needs `llvm-bolt`/`merge-fdata`/LLVM tooling; measure it separately. `[PERF]`

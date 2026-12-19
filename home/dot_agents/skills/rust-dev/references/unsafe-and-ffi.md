@@ -11,7 +11,7 @@
 
 ## Unsafe policy and soundness boundaries
 
-Set `unsafe_code = "forbid"` in `[workspace.lints.rust]` so every crate starts safe, then override it to `deny` **only** in the `-sys`/`-ffi` crates that legitimately need `unsafe` (a member's own `[lints.rust]` entry overrides the workspace default; `forbid` cannot be relaxed from inside a crate). Only three reasons justify `unsafe`: **FFI/platform syscalls**, **measured hot-path performance** (after benchmarking), or **novel low-level abstractions** with no established safe crate (`bytemuck`, `zerocopy`, `slotmap`, `pin-project-lite`). `[NOM]` `[MSRG]`
+Set `unsafe_code = "deny"` in `[workspace.lints.rust]`, then add crate-level `#![forbid(unsafe_code)]` to every non-FFI crate; `-sys`/`-ffi` crates inherit the workspace `deny` and allow `unsafe` locally. Cargo 1.100 **cannot merge a member's `[lints.rust]` override with `[lints] workspace = true`** (`cannot override workspace.lints in lints`), and a member with only its own `[lints]` table stops inheriting all workspace lints. Only three reasons justify `unsafe`: **FFI/platform syscalls**, **measured hot-path performance** (after benchmarking), or **novel low-level abstractions** with no established safe crate (`bytemuck`, `zerocopy`, `slotmap`, `pin-project-lite`). `[NOM]` `[MSRG]`
 
 - **All safe APIs must be sound — zero exceptions (`M-UNSOUND`):** A safe function is *unsound* if *any* sequence of safe calls (including weird trait impls or panics) can trigger undefined behavior. `[MSRG]`
 - **Soundness boundary = the module, not the `unsafe {}` block:** Safe functions in the same module may mutate private fields that an `unsafe` block relies on. Isolate `unsafe` data structures into their own small module with strictly private fields so no outside code can break the invariant. `[NOM]` `[MSRG]`
@@ -42,7 +42,7 @@ pub unsafe fn assume_init_prefix(buf: &[MaybeUninit<u8>], len: usize) -> &[u8] {
 | **Uninitialized memory** | Reading or creating `&T`/`&mut T` to uninitialized bytes is instant UB (even for `u8`) | Use `MaybeUninit<T>`, initialize via `.write()` or `ptr::write`, then `.assume_init()`; never `mem::zeroed()` on types with non-zero invariants (`NonNull`, `bool`, `&T`) `[NOM]` |
 | **Invalid bit patterns** | Creating invalid `bool` (not 0/1), invalid `char`, invalid enum discriminant, or null `&T` is instant UB | Validate integer tags via `match` or `try_from` before constructing enums; never `transmute` raw bytes into enums `[REF]` |
 | **Alignment & dangling** | References `&T` must always be non-null, aligned, and dereferenceable | Use `ptr::read_unaligned` / `ptr::write_unaligned` on packed or wire buffers; use `NonNull<T>` + `ptr::dangling()` for empty ZSTs `[REF]` |
-| **Zero-sized types (ZSTs)** | Conjuring an arbitrary ZST via `transmute` or `MaybeUninit::uninit()` is error-prone | Use `std::mem::conjure_zst::<T>()` (Rust 1.100+) when safety preconditions allow creating an inhabited ZST |
+| **Zero-sized types (ZSTs)** | Conjuring an arbitrary ZST via `transmute` or `MaybeUninit::uninit()` is error-prone | `unsafe { std::mem::conjure_zst::<T>() }` (Rust 1.100+): requires an inhabited ZST and panics if `size_of::<T>() != 0`; never conjure `!` or uninhabited enums |
 | **Ad-hoc `unsafe impl Send/Sync`** | Bypassing compiler thread-safety checks causes data races (instant UB) | Prove the type's synchronization invariant explicitly; never wrap `!Send`/`!Sync` types in a fake `AlwaysSend<T>` `[MSRG]` |
 
 ## Panic safety and adversarial code in unsafe
@@ -84,7 +84,7 @@ Follow the ecosystem crate split (`M-FFI-NAMING`, `M-FFI-TRANSLATES`): `[MSRG]`
 ### Critical FFI rules
 
 - **Edition 2024 syntax:** Use `unsafe extern "C" { ... }` for foreign blocks and `#[unsafe(no_mangle)]` / `#[unsafe(export_name = "...")]` for exports. `[EDITION]`
-- **Never unwind across `extern "C"`:** Unwinding a Rust panic into C is immediate UB. Wrap every exported `extern "C"` entry point in `std::panic::catch_unwind(AssertUnwindSafe(|| ...))` and return an error status code (or use `extern "C-unwind"` only when the foreign caller explicitly supports compatible unwinding). `[REF]`
+- **Never unwind across `extern "C"`:** Rust 1.81+ aborts the process if a panic reaches an `extern "C"` boundary (`panic in a function that cannot unwind`), and unwinding across the C ABI is UB. Wrap every exported `extern "C"` entry point in `std::panic::catch_unwind(AssertUnwindSafe(|| ...))` and return an error status code (or use `extern "C-unwind"` only when the foreign caller explicitly supports compatible unwinding). `[REF]`
 - **Strings and ownership across C:** Use `c"literal"` (`&CStr`, stable Rust 1.77+), `CStr::from_ptr` for borrowed C strings, and `CString::into_raw` paired with an explicit `foo_free_string(ptr: *mut c_char)` calling `CString::from_raw` — **memory allocated by Rust's allocator MUST be freed by Rust**, never by C's `free()`.
 - **Native escape hatches (`M-ESCAPE-HATCHES`):** Safe wrappers around OS/native handles should expose `pub unsafe fn from_native(...)`, `pub fn into_native(self)`, and `pub fn as_native(&self)` so callers can interop without forking the crate. `[MSRG]`
 - **Pick established interop tools over hand-rolled FFI:**

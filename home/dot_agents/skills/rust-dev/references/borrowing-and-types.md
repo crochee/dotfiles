@@ -44,7 +44,7 @@ fn refresh_cache(config: &Config, cache: &mut Vec<String>) {
 
 ## NLL and Polonius edge cases
 
-Current non-lexical lifetimes (NLL) reject a classic pattern: returning a mutable borrow from one branch of a match/if while mutating the container in the other branch (e.g., cache lookup-or-insert). Because the returned borrow *could* extend to the end of the function, NLL keeps the container borrowed along the non-returning path too.
+Stable non-lexical lifetimes (NLL, through Rust 1.100) reject a classic pattern: returning a mutable borrow from one branch of a match/if while mutating the container in the other branch (e.g., cache lookup-or-insert). Because the returned borrow *could* extend to the end of the function, NLL keeps the container borrowed along the non-returning path too. (Nightly's `-Z polonius=next` borrow checker, default in nightly 1.102, accepts this shape; keep the restructuring idioms below portable to stable MSRVs.)
 
 ```rust
 use std::collections::HashMap;
@@ -169,7 +169,8 @@ A trait can be used as `dyn Trait` (`dyn`-compatible, formerly "object-safe") on
 |---|---|---|
 | `Self: Sized` supertrait | `dyn Trait` is `!Sized` | Move `Sized` onto specific methods (`where Self: Sized`) |
 | Generic method `fn f<T>(&self, x: T)` | Unbounded monomorphizations cannot fit in a vtable | Take `&dyn Arg`, use an enum of concrete args, or split into a `where Self: Sized` helper |
-| Returns `Self` or takes `self` by value | Size unknown behind `dyn` | Return `Box<dyn Trait>`, take `self: Box<Self>`, or add `fn clone_box(&self) -> Box<dyn Trait>` |
+| Returns `Self` | Vtable cannot know the concrete return type/size | Return `Box<dyn Trait>`, add `fn clone_box(&self) -> Box<dyn Trait>` |
+| Takes `self` by value | Trait stays dyn-compatible, but the method cannot be called on `dyn Trait` (unsized move) | Declare `where Self: Sized` on the method or use `self: Box<Self>` |
 | `async fn` / `-> impl Trait` method | Concrete return type varies per impl | Use `Pin<Box<dyn Future<Output = T> + Send + '_>>` (or `async-trait`) only where `dyn` is mandatory |
 | `dyn Subtrait` → `dyn Supertrait` conversion | Previously needed manual `as_super(&self)` | Native **trait upcasting** since Rust 1.86: `let s: &dyn Super = sub;` |
 

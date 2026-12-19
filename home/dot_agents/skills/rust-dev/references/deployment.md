@@ -84,12 +84,11 @@ FROM rust:${RUST_VERSION}-slim AS chef
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends gcc make perl m4 && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    cargo install cargo-chef --locked
+    cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /build
 
 FROM chef AS planner
-COPY Cargo.toml Cargo.lock ./
-COPY crates crates
+COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS cacher
@@ -98,8 +97,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=t
     cargo chef cook --release -p myapp --bin myapp --recipe-path recipe.json
 
 FROM cacher AS builder
-COPY Cargo.toml Cargo.lock ./
-COPY crates crates
+COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     cargo build --release --locked -p myapp && mkdir -p /build/data /build/tmp && chmod 0755 /build/data /build/tmp
 
@@ -111,7 +109,8 @@ USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/myapp"]
 ```
 
-- **Match libc between builder and runtime:** pair Debian 13 builder (`rust:*-slim`) with `cc-debian13`, or build static musl (with `mimalloc`/`jemalloc`) and ship `FROM scratch`. Mismatched glibc fails at startup with `GLIBC_2.x not found`.
+- **COPY . . includes `.cargo/config.toml` in every build stage** so `target-cpu`, aliases, and build settings used by profiling/CI are actually applied; also copy `rust-toolchain.toml` if present. Pin `cargo-chef` (e.g. `0.1.78`); with Cargo 1.100, `cargo install --locked` is redundant because published `.crate` tarballs carry a lockfile.
+- **Match libc between builder and runtime:** pair Debian 13 builder (`rust:*-slim`) with `cc-debian13`, or build static musl and ship `FROM scratch`. Measure the allocator on your workload; mimalloc/jemalloc are strongly recommended for allocation-heavy multithreaded services and static-musl containers. Mismatched glibc fails at startup with `GLIBC_2.x not found`.
 - **Use `cc`, not `base`:** Distroless `cc` includes `libgcc_s`/`libstdc++` needed by unwinding and native allocators.
 - **Non-root uid 65532 + pre-created dirs:** Distroless has no shell — create writable dirs in `builder` and transfer with `COPY --chown=65532:65532`.
 - **Exec-form `ENTRYPOINT`, handle `SIGTERM`, and expose `/livez` + `/readyz`:** Never install `curl` in runtime images just for `HEALTHCHECK`.
@@ -122,7 +121,7 @@ ENTRYPOINT ["/usr/local/bin/myapp"]
 
 ## CI pipeline
 
-Five baseline jobs (`lint`, `test`, `docs`, `msrv`, `security`) with least-privilege `permissions: { contents: read }`, `CARGO_INCREMENTAL=0` (smaller CI cache, faster clean compiles), and `CARGO_BUILD_WARNINGS=deny` (Rust 1.97+ — never invalidates the cache, unlike `RUSTFLAGS=-Dwarnings`). Which *tests* run in which tier is policy, defined in [testing.md](testing.md#ci-tiers-what-runs-when); this section is the mechanics.
+Baseline jobs (`lint`, `test`, `docs`, `msrv`, `security`, plus `semver`/`features` for published libraries) with least-privilege `permissions: { contents: read }`, `CARGO_BUILD_WARNINGS=deny` (Rust 1.97+ — never invalidates the cache, unlike `RUSTFLAGS=-Dwarnings`), and an optional `CARGO_INCREMENTAL=0` (Cargo 1.99+ already disables incremental builds by default when `CI` is set, so keeping it is harmless but no longer required). Which *tests* run in which tier is policy, defined in [testing.md](testing.md#ci-tiers-what-runs-when); this section is the mechanics.
 
 ```yaml
 name: CI
@@ -134,18 +133,18 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  MSRV: "1.96"        # single source of truth: must equal [workspace.package] rust-version
+  MSRV: "1.99"        # keep in sync with [workspace.package] rust-version; derive via cargo metadata for one source of truth
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@nextest
       - run: cargo nextest run --profile ci --locked --workspace
@@ -154,31 +153,43 @@ jobs:
   docs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
   msrv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install $MSRV --profile minimal --component clippy
       # the job proves the claim in [workspace.package] rust-version; the env var is the only pin
       - run: cargo +$MSRV check --locked --workspace
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@cargo-semver-checks
+      - run: cargo semver-checks
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-hack
+      - run: cargo hack check --feature-powerset --no-dev-deps
   security:
     runs-on: ubuntu-latest
-    permissions: { contents: read, security-events: write }
     steps:
-      - uses: actions/checkout@v4
-      - uses: rustsec/audit-check@v2
-        with: { token: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@cargo-audit
+      - run: cargo audit
       - uses: taiki-e/install-action@cargo-deny
       - run: cargo deny check
 ```
 
-- **Cache the dependency layer, not `target/`:** `Swatinem/rust-cache@v2` (or `sccache`) keys on the lockfile and toolchain; restoring a stale `target/` costs more than it saves.
+- **Cache Cargo caches and dependency artifacts, not a hand-rolled whole `target/`:** `Swatinem/rust-cache@v2` caches `~/.cargo` and `./target` dependency artifacts keyed by lockfile/rustc and prunes stale entries; a raw `actions/cache` over all of `target/` restores stale artifacts and costs more than it saves.
 - **Split compile from test** when the suite is slow: one job produces `cargo nextest archive`, execution jobs consume it — a failed test then needs no rebuild.
 - **Matrix jobs** (target, middleware version, TLS variant) use `fail-fast: false` for diagnostics and a `continue-on-error: false` release gate separately, so a red lane is never silently tolerated.
-- **Release-only gates:** `cargo semver-checks` (libraries), contract `can-i-deploy`, image build + trivy/Grype scan, and the smoke suite from the next section.
+- **Release-only gates:** contract `can-i-deploy`, image build + trivy/Grype scan, and the smoke suite from the next section; `cargo semver-checks` and feature-powerset checks run on PRs for published libraries.
 - **Never let the security job be advisory:** an ignored advisory needs a written comment and an expiry date (see [supply-chain.md](supply-chain.md#auditing-the-dependency-graph)).
 - **Cancel superseded PR runs, and merge through a queue:** `concurrency` cancels in-progress runs on new pushes; a merge queue re-runs the gate on the merge result, so a green PR plus a green main still cannot produce a red main.
 
@@ -194,7 +205,7 @@ flowchart LR
   D -- fail --> R[Abort: no traffic shifted]
   D -- pass --> E[Shift 10% → 50%]
   E --> F{SLO gate<br/>5xx, p99, saturation<br/>burn rate}
-  F -- breach --> W[Rollback: previous sha<br/>plus contract phase]
+  F -- breach --> W[Rollback: previous sha<br/>keep expanded schema]
   F -- ok --> G[Shift 100%<br/>observe one window]
   G --> H[Migrations<br/>contract phase]
 ```
@@ -232,7 +243,7 @@ Run `cargo fix --edition`, set `edition = "2024"` in `Cargo.toml`, run `cargo te
 | **1.90** | `rust-lld` default linker on `x86_64-unknown-linux-gnu` |
 | **1.91** | `str::floor_char_boundary` / `ceil_char_boundary` |
 | **1.97** | `CARGO_BUILD_WARNINGS=deny` / `[build] warnings = "deny"` — deny warnings without `RUSTFLAGS` cache invalidation |
-| **1.100** | Never type `!` (`Infallible = !`); `std::alloc::Allocator` (`Vec::new_in`, `Box::new_in`); `core::mem::DropGuard`; `conjure_zst`; `[lints.cargo] unused_dependencies`; `[registry] global-min-publish-age`; build-dir layout v2 |
+| **1.100** | Never type `!` (`Infallible = !`); `std::alloc::Allocator` (`Vec::new_in`, `Box::new_in`); `core::mem::DropGuard`; `conjure_zst`; `[lints.cargo] unused_dependencies`; `.cargo/config.toml` `[registry] global-min-publish-age`; build-dir layout v2 |
 
 ## Release profile and binary size
 
@@ -241,7 +252,7 @@ Run `cargo fix --edition`, set `edition = "2024"` in `Cargo.toml`, run `cargo te
 lto = "thin"          # strong cross-crate optimization without full LTO's RAM spike
 codegen-units = 1     # best optimization & smallest binary (slower release builds)
 strip = "symbols"     # strip symbol tables from release artifacts (keep debug = 1 in a separate `profiling` profile)
-panic = "abort"       # smaller binary — ONLY when nothing catches panics; never with `catch_unwind`, `extern "C"` exports, or per-request panic recovery
+panic = "abort"       # smaller binary — ONLY when no code needs catch_unwind, per-request panic recovery, or an error status from an exported ABI
 overflow-checks = true # deliberate fail-fast on wraparound (default off in release); see the note below
 
 [profile.profiling]

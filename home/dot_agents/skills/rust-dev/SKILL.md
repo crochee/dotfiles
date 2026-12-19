@@ -3,12 +3,12 @@ name: rust-dev
 description: "Produces idiomatic, sound Rust that survives review and scales. Use when writing or reviewing Rust; taming Cargo workspaces and compile times; fixing clippy or borrow/lifetime/type errors; building async/Tokio, axum/tonic or SQLx services; profiling memory; auditing unsafe/FFI; designing a test strategy (unit/integration/contract/fuzz/load/chaos) or replaying an LLM integration; or shipping with a compat matrix, smoke gate, canary and rollback. Not for shell/YAML-only CI, non-Rust toolchains, CRD/reconcile semantics (k8s-operator), or code-free conceptual questions. 中文：写/审 Rust、Cargo/编译优化、借用/类型、async/并发、服务/SQLx、性能/内存、安全、unsafe/FFI、测试策略、发布门禁。"
 license: MIT
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # Rust Development
 
-Produces idiomatic, sound Rust that scales across large workspaces: documented public APIs, branchable errors, leak- and futurelock-free concurrency, hardened production services, fast builds, and reproducible release artifacts. Every rule carries a source tag.
+Produces idiomatic, sound Rust that scales across large workspaces: documented public APIs, branchable errors, leak- and futurelock-free concurrency, hardened production services, fast builds, and reproducible release artifacts. Rules cite source tags where applicable.
 
 Testing is budgeted, not exhaustive. The type system, exhaustiveness checks, and lint gates are **Layer 0** and discharge most of what a dynamic-language suite would test; the remaining budget buys confidence where the compiler is blind — semantics, boundaries, time, failure, and other processes. Each risk gets exactly one owning layer, and every test names the failure it can catch.
 
@@ -76,7 +76,7 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 
 | Testing & Benchmarking | Choice |
 |---|---|
-| Layer 0, every PR | `check` + `clippy` + `fmt` + `deny`/`audit` + `semver-checks` — the free tier, always on |
+| Layer 0, every PR | `check` + `clippy` + `fmt` + `deny`/`audit` + `semver-checks` (published libraries) — the free tier, always on |
 | Which layer for this risk | Read [testing.md](references/testing.md#the-decision-table-risk-to-layer); one owning layer, no duplicate coverage |
 | Service E2E | Real binary over HTTP/gRPC/queue + real deps (`testcontainers`, `#[sqlx::test]`, `wiremock`); assert side effects |
 | UI E2E | Only if the Rust artifact *is* a UI (`ferridriver`/Playwright/WebDriver); ≤5 journeys |
@@ -84,9 +84,9 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 
 | Build & Runtime Performance | Choice |
 |---|---|
-| Large workspace feature rebuilds | `cargo-hakari` (stable), or `[resolver] feature-unification = "workspace"` behind `-Z feature-unification` (nightly) |
+| Large workspace feature rebuilds | `cargo-hakari` (stable), or `.cargo/config.toml` `[resolver] feature-unification = "workspace"` behind `-Z feature-unification` (nightly) |
 | Dev build speed | `debug = "line-tables-only"`, deps `debug = false`, `mold`/`wild`/`lld`, `bacon` |
-| Production app allocator (mandatory on musl!) | `mimalloc` (`M-MIMALLOC-APPS`) or `tikv-jemallocator` (with `jemalloc_pprof`) |
+| Production app allocator (measure on workload; strongly advised on musl) | `mimalloc` (`M-MIMALLOC-APPS`) or `tikv-jemallocator` (with `jemalloc_pprof`) |
 
 ## Output Contract
 
@@ -105,8 +105,8 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 - **No sync lock guard (`std::sync::Mutex`, `parking_lot`, `DashMap`) held across `.await`**, and **no blocking call on an async worker** — drop guards before `.await`, offload blocking work to semaphore-bounded `spawn_blocking`. `[TOKIO]`
 - **No cancel-unsafe futures or futurelock in `select!`** — use cancel-safe APIs (`read_buf`, `write_all_buf`, `reserve()`) or spawn behind a task boundary; never `.await` locks/sends in `select!` branches while sibling `&mut` futures hold resources. `[TOKIO]` `[OXIDE]`
 - **No detached unbounded tasks or un-instrumented spawns** — own tasks in `JoinSet`/`TaskTracker`, pass `CancellationToken`, bound shutdown drains with `timeout`, and attach spans via `.instrument(...)`. `[TOKIO]`
-- **Bound every service boundary** — explicit `DefaultBodyLimit`, `TimeoutLayer` (excluding SSE/WS), reverse-proxy keep-alive shorter than `hyper` idle timeout, shared `reqwest::Client` with timeouts, bounded `PgPoolOptions`, never hold DB transactions across external HTTP calls.
-- **No `unsafe` without module-level soundness proof** — `unsafe_code = "forbid"` in every crate without FFI, relaxed to `deny` only in the `-sys`/`-ffi` crates; justify every block with `// SAFETY:`, wrap FFI exports in `catch_unwind`, and pass `miri` (or ASan/TSan for FFI). `[NOM]` `[MSRG]`
+- **Bound every service boundary** — `RequestBodyLimitLayer` globally plus `DefaultBodyLimit` per route, `TimeoutLayer` (excluding SSE/WS), reverse-proxy keep-alive shorter than the configured hyper `header_read_timeout` (requires a `Timer`; `axum::serve` installs none), shared `reqwest::Client` with timeouts, bounded `PgPoolOptions`, never hold DB transactions across external HTTP calls.
+- **No `unsafe` without module-level soundness proof** — `unsafe_code = "deny"` in `[workspace.lints.rust]` plus `#![forbid(unsafe_code)]` in every non-FFI crate (a member cannot override an inherited workspace lint; use `-sys`/`-ffi` crates for FFI); justify every block with `// SAFETY:`, wrap FFI exports in `catch_unwind`, and pass `miri` (or ASan/TSan for FFI). `[NOM]` `[MSRG]`
 - **Additive features & centralized workspace deps** — declare deps once in `[workspace.dependencies]` with `default-features = false`; suppress lints with `#[expect(..., reason = "...")]`, never bare `#[allow]`. `[CARGO]` `[MSRG]`
 - **E2E exercises the protocol, not a browser** — backend E2E drives the real binary over HTTP/gRPC/queue with real dependencies and asserts the side effects; browser automation only when the Rust artifact is itself a UI, and then at most a handful of journeys.
 - **Release rails are gates, not rituals** — cross-team boundaries verified by contract on the provider side with `can-i-deploy`; no deploy without a smoke gate, a canary behind SLO gates, a pinned previous image, a drilled rollback, and paging alerts proven by injected fault.
@@ -122,7 +122,7 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 | Cancel safety & futurelock in `select!` | Audit every `tokio::select!` for `read_exact`/`write_all`, `&mut fut` holding locks, or `.await` in arms | `[OXIDE]` |
 | Graceful shutdown cancels SSE/workers with bounded drain | Verify `SIGTERM` + `ctrl_c` → `CancellationToken::cancel()` → bounded `TaskTracker::wait()` | `[TOKIO]` |
 | Spans propagated & OTel flushed | Check `tokio::spawn` uses `.instrument(...)`; `main` shuts down OTel providers | `[MSRG]` |
-| Service limits, single `reqwest::Client`, short DB txns | Check `DefaultBodyLimit`, `TimeoutLayer`, `AppState` client reuse, no HTTP inside SQLx txn | `[TOKIO]` |
+| Service limits, single `reqwest::Client`, short DB txns | Check `RequestBodyLimitLayer` + `DefaultBodyLimit`, `TimeoutLayer`, `AppState` client reuse, no HTTP inside SQLx txn | `[TOKIO]` |
 | `#[expect]` with reason, no stale `#[allow]` | `clippy::allow_attributes_without_reason`; grep `#\[allow\(` | `[MSRG]` |
 | `unsafe` & FFI soundness | Verify `// SAFETY:` comments, `catch_unwind` on `extern "C"`, `miri` / sanitizer green | `[NOM]` `[MSRG]` |
 | Trust boundary hardened | Body/depth/count caps set; secrets wrapped, never logged, redaction tested; authorization checked per object in the query; tokens validated with pinned alg + aud/iss; SSRF allowlist on user-supplied URLs | `[ASVS]` |
@@ -152,7 +152,7 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 - [ ] `cargo fmt --all -- --check` and `CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features` pass cleanly. `[CLIPPY]` `[CARGO]`
 - [ ] `cargo nextest run --locked --workspace` (or `cargo test --locked --workspace`) passes, the new test fails when the change is reverted, and `cargo test --doc --locked --workspace` passes. Feature combinations belong to `cargo hack`.
 - [ ] `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` emits no warning; libraries with features pass `cargo hack check --feature-powerset --no-dev-deps`.
-- [ ] Any `unsafe` crate passes `MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly miri test` (or ASan/TSan for FFI). `[NOM]`
+- [ ] Any changed `unsafe` crate passes `MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly miri test` (or ASan/TSan for FFI) per its tier (PR for unsafe changes, otherwise weekly/pre-release per testing.md). `[NOM]`
 - [ ] `cargo audit` and `cargo deny check` pass; published libraries pass `cargo semver-checks`. `[SEC]` `[DENY]`
 - [ ] Every changed risk names its owning layer; parser/codec boundaries have a `proptest` or fuzz target, cross-team boundaries a verified contract, and no slow tier was smuggled into the PR gate. `[PACT]` `[PERF]`
 - [ ] An LLM integration replays a committed fixture offline, with the provider host unreachable, and asserts the schema plus the business invariants; never the prose. `[LLM]`
@@ -173,7 +173,7 @@ Not for: shell or YAML editing, CI work with no Rust source, a non-Rust toolchai
 | `[NOM]` | The Rustonomicon — https://doc.rust-lang.org/nomicon/ |
 | `[PERF]` | Rust Performance Book — https://nnethercote.github.io/perf-book/ |
 | `[MSRG]` | Microsoft Pragmatic Rust Guidelines (2026.6) — https://microsoft.github.io/rust-guidelines/ |
-| `[OXIDE]` | Oxide RFD 400 (Cancel Safety) & RFD 609 (Futurelock) — https://rfd.shared.oxide.computer/rfd/0400 |
+| `[OXIDE]` | Oxide RFD 400 (Cancel Safety) — https://rfd.shared.oxide.computer/rfd/0400 · RFD 609 (Futurelock) — https://rfd.shared.oxide.computer/rfd/0609 |
 | `[MATKLAD]` | Matklad: Large Rust Workspaces & Fast Rust Builds — https://matklad.github.io/2021/08/22/large-rust-workspaces.html |
 | `[SEC]` | RustSec / cargo-audit — https://github.com/rustsec/rustsec |
 | `[DENY]` | cargo-deny — https://embarkstudios.github.io/cargo-deny/ |

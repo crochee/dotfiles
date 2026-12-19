@@ -103,7 +103,7 @@ In Rust, **cancelling a future means dropping it at an `.await` point** — sync
 Use `tokio_util::sync::CancellationToken` as the explicit, level-triggered shutdown carrier (never a `bool`/`AtomicBool`, which cannot wake a task parked on I/O): [tokio-util](https://docs.rs/tokio-util/latest/tokio_util/)
 
 - `token.child_token()`: parent cancellation cascades down to children; cancelling a child leaves the parent running (subsystem trees).
-- `token.drop_guard()`: RAII guard that cancels the token on drop unless `.disarm()`ed.
+- `token.drop_guard()` / `drop_guard_ref()`: RAII guard that cancels the token on drop unless `disarm()` is called (returns the token / reference).
 - `token.cancelled()` / `token.cancelled_owned()`: cancel-safe future ideal for `select!`.
 - **Canonical graceful shutdown:** (1) Detect `ctrl_c()` and Unix `SIGTERM` → (2) `token.cancel()` → (3) `tracker.close()` + `tokio::time::timeout(DRAIN_LIMIT, tracker.wait()).await` (always bound the drain!).
 

@@ -135,8 +135,8 @@ impl StorageError {
 - `#[non_exhaustive]` only affects **downstream** crates (requiring a wildcard `_` arm); inside the defining crate matching remains exhaustive. `[REF]`
 - **Modern idioms (gate each on the crate's `rust-version`):**
   - `let` chains (edition 2024, Rust 1.88+): `if let Some(user) = auth && user.is_active() { ... }` eliminates rightward match drift.
-  - `if let` match guards: `Event::Msg(raw) if let Ok(parsed) = parse(raw) => ...` binds in the guard instead of nesting a second `match`.
-  - Never type `!` (Rust 1.100+): now nameable anywhere, so `Result<T, !>` is the canonical infallible signature; `std::convert::Infallible` became an alias of `!`. The same release changed never-type fallback from `()` to `!` in pre-2024 editions — expect stricter unreachable-code detection and rare inference regressions.
+  - `if let` match guards (Rust 1.95+): `Event::Msg(raw) if let Ok(parsed) = parse(raw) => ...` binds in the guard instead of nesting a second `match`.
+  - Never type `!` (Rust 1.100+): now nameable anywhere, so `Result<T, !>` is the canonical infallible signature; `std::convert::Infallible` became an alias of `!`. The same release changed never-type fallback from `()` to `!` on all editions and removed the `dependency_on_unit_never_type_fallback` migration lint — expect rarer inference regressions and the `method_call_on_diverging_infer_var` future-incompatibility warning.
 
 ## Cow and fallible iteration
 
@@ -196,11 +196,21 @@ pub struct Account {
     name: String,
 }
 
+#[derive(Debug)]
+pub struct InvalidName;
+
+impl std::fmt::Display for InvalidName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("name must not be empty")
+    }
+}
+impl std::error::Error for InvalidName {}
+
 impl TryFrom<NewAccountRequest> for Account {
-    type Error = &'static str;
+    type Error = InvalidName;
     fn try_from(r: NewAccountRequest) -> Result<Self, Self::Error> {
         let name = r.name.trim().to_string();
-        if name.is_empty() { return Err("name must not be empty"); }
+        if name.is_empty() { return Err(InvalidName); }
         Ok(Account { name })
     }
 }

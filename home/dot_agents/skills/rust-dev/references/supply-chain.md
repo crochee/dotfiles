@@ -46,7 +46,7 @@ When an urgent security fix needs a fresher release, override a single update ex
 CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update <crate> --precise <version>
 ```
 
-Keep in mind that `cargo install` ignores `global-min-publish-age` — pin installed tooling versions explicitly (`cargo install foo@1.2.3 --locked`).
+`cargo install` ignores project-local `.cargo/config.toml` (including its cooldown); put the cooldown in `$CARGO_HOME/config.toml` if you want it to apply to installs. Pin tooling explicitly (`cargo install foo@1.2.3`); from Cargo 1.100 the published `.crate` lockfile is used by default, so `--locked` is a no-op.
 
 ## Auditing the dependency graph
 
@@ -61,7 +61,7 @@ ignore = [
 ]
 ```
 
-- **`cargo deny`** enforces advisories, banned crates, duplicate versions, sources, and license allow-lists (`deny.toml`, `.cargo/deny.toml`, or `.config/deny.toml`, walking up parent directories): `[DENY]`
+- **`cargo deny`** enforces advisories, banned crates, duplicate versions, sources, and license allow-lists (`deny.toml`, `.deny.toml`, `.cargo/deny.toml`, or `.config/deny.toml`, walking up parent directories): `[DENY]`
 
 ```toml
 # deny.toml

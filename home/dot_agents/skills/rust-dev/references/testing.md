@@ -62,7 +62,7 @@ Deny warnings through Cargo (`CARGO_BUILD_WARNINGS=deny`, Rust 1.97+) rather tha
 | **Static checks** | `cargo check`, `clippy`, `fmt`, `deny`/`audit`, `semver-checks` | Always, every PR | Types, lints, licences, CVEs, API breaks |
 | **Unit** | `#[test]` + `assert!`, inline `#[cfg(test)]` | Always — private logic the public API cannot reach | Local behaviour, edge arithmetic, state machines |
 | **Integration** | `tests/` directory (one binary per suite) | Every published library, and a service's pure logic surface (no sockets, no real DB) | That the *public* API contract works as documented |
-| **Service E2E** | Single-binary `tests/e2e/main.rs` driving the real router or binary: `testcontainers`/`#[sqlx::test]`, `wiremock`, `reqwest`/`tonic` client | Any service whose wiring, serialization, DB behavior, or side effects need proof | Real sockets, real DB, real serialization, real routing, real side effects |
+| **Service integration / E2E** | Single-binary `tests/e2e/main.rs` driving the in-process router on `127.0.0.1:0` or the compiled binary: `testcontainers`/`#[sqlx::test]`, `wiremock`, `reqwest`/`tonic` client | Any service whose wiring, serialization, DB behavior, or side effects need proof | Real sockets, real DB, real serialization, real routing, real side effects |
 | **Contract** | `pact_consumer` + `pact_verifier`/`pact_verifier_cli`, or schema + golden fixtures | Every cross-service or cross-team boundary | That a provider never silently breaks a consumer |
 | **External API (no sandbox)** | `wiremock` stub at the wire + a scheduled `#[ignore]` probe | A third party you cannot run, start or verify | Well-formed requests, and drift is *detected*, not blocked |
 | **LLM output** | Committed fixture + invariant checks | A model whose output is a sample | Shape and business rules hold; wording is not asserted |
@@ -120,7 +120,7 @@ db-heavy = { max-threads = 4 }
 retries = { backoff = "exponential", count = 2, delay = "1s" }
 slow-timeout = { period = "30s", terminate-after = 2 }
 fail-fast = false
-junit = { path = "junit.xml" }
+junit = { path = "junit.xml" } # resolves under target/nextest/<profile>/junit.xml
 ```
 
 - **nextest does not run doctests** — keep `cargo test --doc --locked` as a separate step.
@@ -135,7 +135,7 @@ Prefer testing a **pure function over its wrapper**: extract the decision into a
 
 ## Integration and end-to-end tests
 
-For a service, **E2E means the real binary over its real protocol boundary** — HTTP, gRPC, or a queue — with real dependencies, asserting the side effects (rows written, messages published, emails handed to a sink). It never means driving the API through a browser: that tests the frontend, and it is the slowest, flakiest way to reach a handler.
+For a service, **E2E means the compiled binary over its real protocol boundary** — HTTP, gRPC, or a queue — with real dependencies, asserting the side effects (rows written, messages published, emails handed to a sink); binding the router in-process on `127.0.0.1:0` is the HTTP-boundary integration tier. It never means driving the API through a browser: that tests the frontend, and it is the slowest, flakiest way to reach a handler.
 
 | Shape | Target lifecycle | External dependencies | Primary crates |
 |---|---|---|---|
@@ -222,7 +222,7 @@ to `contains("amount")`. Assert the **invariant**; treat provider failure as its
 | Resilience | Yes, or a dedicated suite | `429`/`5xx`/timeout/stream cut → retry, bounded backoff, degrade, fail closed | `llmposter` failure injection and streaming chaos; `tokio::time::pause` |
 | Drift probe | No — scheduled | The provider still matches the schema | `#[ignore]` probe, one or two real calls |
 
-- **Record once, replay forever.** Rust has no VCR-style transport recorder among the maintained tools;
+- **Record once, replay forever.** `httpmock` 0.9 supports record/playback and proxy mode for generic HTTP; llmposter 0.5+ has a `record` feature for its supported LLM APIs (pre-1.0); otherwise
   capture the JSON (and the SSE frames) into `tests/fixtures/`, replay through
   `wiremock` with matching request assertions, and snapshot the decoded struct with `insta`. Re-record
   on a model bump and on a schedule.
@@ -338,7 +338,7 @@ Resilience code (retries, timeouts, circuit breakers, backoff, rollback, consens
 **1. Deterministic simulation with [`turmoil`](https://docs.rs/turmoil/latest/turmoil/).** Simulated hosts and a network with configurable latency, loss, and partitions; a fixed seed reproduces a failure exactly, and a test runs in milliseconds instead of a container orchestration.
 
 ```rust
-let mut sim = turmoil::Builder::new().simulation_seed(42).build();
+let mut sim = turmoil::Builder::new().rng_seed(42).build();
 sim.host("db", || async { Ok(()) });
 sim.client("api", async { /* assert retry, backoff, convergence after heal */ Ok(()) });
 sim.run()?;
@@ -371,7 +371,7 @@ Benchmarks answer "is this function slower?"; load and soak testing answer "does
 | **Spike** | Does it recover from 0→N instantly? | `k6` ramping, `oha` burst | seconds–minutes |
 | **Soak** | Does it leak or degrade over hours? | Long-running `goose`/`k6` + metric snapshots | hours |
 
-- **`oha`** for one endpoint: p50/p95/p99, TUI, `--json` for CI thresholds. **`goose`** when load must follow a user journey (login → browse → checkout) or run distributed (`Gaggle`). **`k6`** when the SLO thresholds should be code (`thresholds: { http_req_duration: ['p(99)<250'] }`), failing the run automatically.
+- **`oha`** for one endpoint: p50/p95/p99, TUI, `--output-format json` (with `--no-tui` in CI) so parsed JSON can assert thresholds. **`goose`** when load must follow a user journey (login → browse → checkout) or run distributed (`Gaggle`). **`k6`** when SLO thresholds should be code (`thresholds: { http_req_duration: ['p(99)<250'] }`), failing the run automatically.
 - **Always measure a deployed target** with production-like topology and pool sizes — not `cargo test --release` in-process, which skips the kernel, the proxy, and connection pooling.
 - **Soak assertions are trends, not absolutes:** RSS at hour 4 vs hour 1, open FDs (`/proc/<pid>/fd | wc -l`), thread count, pool saturation, p99 drift per 15-minute window. A monotonic rise is the finding; one high reading is noise.
 - **Include a saturation run** that hits the admission limit and asserts `503` + `Retry-After` rather than a timeout storm — the only place that requirement is observable.
