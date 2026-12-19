@@ -20,30 +20,30 @@ Rules that hold in every version:
 - **Never add a required field** to a version that already has stored objects — every existing object immediately fails validation. Use `+optional` with a default, or a new version.
 - **Exactly one `storage: true`.** Everything else is served and converted.
 - **A deprecated version carries `deprecated: true`** plus `deprecationWarning`, so `kubectl` prints the warning at the moment someone uses it.
-- **`status.storedVersions` is a migration obligation, not a report.** Objects stay persisted at the version they were last written at. Dropping a version from `spec.versions` while it is still listed there leaves those objects unreadable through the new API. Migrate — a rewrite pass over the CRs, or `StorageVersionMigration` on clusters that have it — then confirm `storedVersions` lists only the version you intend to keep.
+- **`status.storedVersions` is a migration obligation, not a report.** Objects stay persisted at the version they were last written at. To migrate, first add the new version as served **and set `storage: true` on it** (the old stays served with conversion), then run `StorageVersionMigration` (GA and enabled by default since Kubernetes 1.37) or a rewrite job, confirm `storedVersions` lists only the intended version, and only then drop the old version. CRD validation **rejects** dropping a version while it remains in `storedVersions`.
 
 ### Conversion
 
 `spec.conversion.strategy` is `None` (schemas must then be identical across served versions) or `Webhook`.
 
 - **Hub and spoke.** One version is the hub and stores everything; each other version converts to it and back. The hub must be lossless: every field in the old version has a home in the hub, even if the newer version never reads it.
-- **Conversion must not default.** Defaulting runs per-version after conversion; a webhook that fills defaults writes data the client did not send and makes round-trips asymmetric.
+- **Conversion must return complete, defaulted target objects; no defaulting runs after conversion.** Kubernetes defaults the request object in its request version **before** conversion to the hub/storage type, and applies storage-version defaults when reading from etcd. A conversion webhook must include any defaults the target API version requires rather than relying on a later defaulting pass, and round-trip tests must cover defaulted fields.
 - **Round-trip test.** old → hub → old must be deep-equal for every field the old version can express. This is the only test that catches a dropped annotation or an off-by-one in a renamed field.
-- **The webhook is a availability dependency.** While it is down, reads of every non-hub version fail. That is the reason to retire old versions rather than serve them forever, and the reason `failurePolicy` is a decision you write down, not a default.
+- **The webhook is an availability dependency.** While it is down, reads of every non-hub version fail. That is the reason to retire old versions rather than serve them forever, and the reason `failurePolicy` is a decision you write down, not a default.
 
 ## Structural schema
 
 A schema is structural when the API server can prune it: every node declares a type, and no node both validates and accepts arbitrary content. Consequences you meet immediately:
 
-- Inside a subtree marked `x-kubernetes-preserve-unknown-fields: true`, unknown fields are kept and **validation does not apply below that point**. Marking the root that way opts the entire CR out of server-side validation.
-- `additionalProperties: true` at a level that also declares `properties` is rejected. To accept a map of typed values, use `additionalProperties: {type: string}` with `maxProperties`; to accept a free object, preserve unknown fields deliberately and document why.
-- No `anyOf` / `oneOf` / `$ref` at the root. Union-shaped data goes in a struct with an explicit discriminant field plus a CEL rule tying the two together.
+- Inside a subtree marked `x-kubernetes-preserve-unknown-fields: true`, unknown fields are kept and are opaque to pruning, validation, and CEL; **declared properties and `additionalProperties` below it are still pruned and validated**. Marking the root that way opts the root out of strict schema enforcement — don't. Use a narrow typed map instead.
+- `additionalProperties` cannot coexist with `properties` (even `additionalProperties: true`), and `additionalProperties: false` is rejected. To accept a map of typed values, use `additionalProperties: {type: string}` with `maxProperties`; to accept a free object, preserve unknown fields deliberately and document why.
+- `$ref` is not supported in CRD schemas. `anyOf`/`oneOf`/`allOf`/`not` are allowed only as logical junctors around a node whose type/shape is declared outside them (and they must not set `type`, `default`, `description`, `nullable`, or `additionalProperties`). Union-shaped data usually works better as a struct with an explicit discriminant field plus a CEL rule.
 - `x-kubernetes-int-or-string: true` is how a field accepts both a number and a string, typically a quantity or a port name.
-- Pruning happens before validation: a typo in a field name is silently dropped, not rejected. Do not use the CRD as a typo detector — that is what a webhook or a CEL rule on a `spec` wrapper can do, at the cost of a second component.
+- Pruning removes unknown fields before persistence, but under current defaults it is not silent: API server `fieldValidation=Warn` warns, `Strict` returns 400, and `kubectl` defaults to strict validation. Use field validation for typo detection; reserve CEL/webhooks for cross-field or cross-object invariants.
 
 **Nullability.** `+optional` means the field may be absent. A pointer (Go) or `Option` (Rust) is what makes absence representable, and it is what produces `omitempty` in the generated schema. A value type without `omitempty` generates `required` — this is the single most common cause of "existing CRs rejected after a schema edit".
 
-**Defaults.** Defaults belong to `spec` only — a defaulted status field means the controller's own writes get rewritten under it. A default is applied at admission and then persisted, so changing it does not retroactively change stored objects; new objects get the new value and old ones keep the old. The default must itself validate against the field's schema, and a default on a field with `nullable: true` needs an explicit `default: null` if absence and null must differ.
+**Defaults.** Defaults belong to `spec` only — a defaulted status field means the controller's own writes get rewritten under it. Defaults apply at admission, and storage-version defaults are also applied when reading objects from etcd (not written back until an update). Changing a default therefore changes how previously stored objects with an absent field read; persisted objects keep their stored value until updated. With `nullable: true`, an explicit `null` is preserved and not defaulted, while an absent field gets the default; a non-nullable `null` is pruned and defaulted. The default must itself validate against the field's schema.
 
 ## Subresources
 
@@ -56,6 +56,20 @@ A schema is structural when the API server can prune it: every node declares a t
 With the `status` subresource enabled, a plain object update **silently drops status changes**. Enable it before the first release; retrofitting it changes which writes succeed and breaks every client that relied on a full-object update.
 
 `generation` semantics follow from that: if status is not a subresource, `generation` increments on every status write, and any condition keyed on it becomes meaningless.
+
+## Server-side field selectors
+
+Kubernetes 1.32 promoted `CustomResourceFieldSelectors` to stable. A CRD version can declare up to 8 `selectableFields`; clients can then use `fieldSelector` on those JSONPaths against the API server:
+
+```yaml
+selectableFields:
+- jsonPath: .spec.configRef
+- jsonPath: .metadata.name   # metadata.name/namespace are always selectable
+```
+
+- **This is a server-side API feature**, used by `kubectl --field-selector`, `client.MatchingFields` on a direct/APIReader list, or a cache `ByObject.Field` watch selector.
+- **It does not populate a controller-runtime cache index.** Cache-backed `r.List(..., client.MatchingFields{...})` still needs a registered `IndexField` for that key; the two mechanisms serve different sides (API server filtering vs in-memory store index). See [performance.md](performance.md).
+- Only fields derivable directly from the object can be selectable, and every declared field adds to CRD/API server work; keep the list small.
 
 ## Printer columns
 
@@ -97,9 +111,9 @@ When the rule must hold for resources you did not write, prefer `ValidatingAdmis
 
 Operational rules:
 
-- **`oldSelf` in a non-transition rule is rejected.** A rule that reads `oldSelf` must be satisfiable both when the object exists (old present) and when it is created (old absent) — the standard form is `!has(oldSelf.field) || predicate`. Newer clusters allow `optionalOldSelf: true` on the rule, which makes the "old value may be missing" case explicit; use it where it is available and keep the `has()` guard for portability.
+- **Rules that read `oldSelf` are transition rules and are skipped on create.** Without `optionalOldSelf`, `!has(oldSelf.field) || ...` remains valid for a field absent from the old object. With `optionalOldSelf: true` (Kubernetes 1.33+ / stable ratcheting), `oldSelf` becomes a CEL `Optional` and the rule runs on create too; use `oldSelf.hasValue() && oldSelf.value().field == ...` and do not mix the old form.
 - **Cost.** The API server estimates a cost per rule before admission and rejects a CRD whose estimate exceeds the budget. The usual offender is a rule ranging over a map or array whose size the schema does not bound: add `maxItems` / `maxProperties` so the estimate is finite, and prefer a rule over a scalar over a rule over a collection.
-- **Ratcheting.** To allow existing objects to stay valid while tightening a rule, write the rule so the old value is exempt — `!has(oldSelf.spec) || newRule(oldSelf.spec, self.spec)` — rather than loosening the rule for everyone.
+- **Ratcheting.** Validation ratcheting (stable since Kubernetes 1.33) automatically grandfathers existing values when an unchanged validation rule is tightened; rules using `oldSelf` are never ratcheted. Use `optionalOldSelf` with `oldSelf.hasValue()`/`oldSelf.value()` for custom grandfathering; keep `!has(oldSelf.field)` only in non-optional transition rules.
 - **`message` is user-facing.** It appears in `kubectl apply` output; name the field and the violated constraint, and put the values in via `messageExpression` when they help.
 
 ## Status conditions
@@ -115,7 +129,7 @@ Conditions are the API for "what is the controller thinking". Use the standard s
 |`observedGeneration` = the generation the controller acted on |a consumer can distinguish "not reconciled yet" from "reconciled and broken" |
 |Do not remove a condition to mean "not applicable" |absent and `Unknown` say different things to a consumer |
 
-Server-side helpers (`meta.SetStatusCondition`, or the kube-rs conditions pipeline) maintain `lastTransitionTime` for you; hand-rolling it is how the field starts flapping.
+Server-side helpers: Go's `meta.SetStatusCondition` maintains `lastTransitionTime` only on status transitions. kube-rs has no built-in status-condition helper (see [rust-kube-rs.md](rust-kube-rs.md)); store `Vec<Condition>` and maintain `last_transition_time` yourself.
 
 **When to use `observedGeneration`:** always, on every condition. It costs one assignment and it is the difference between a user waiting for a rollout and a user filing a bug about a controller that already ran. It must come from the object the controller read, and it must only be recorded after the work for that generation is done — recording it optimistically makes the field worse than absent.
 
@@ -127,3 +141,4 @@ Server-side helpers (`meta.SetStatusCondition`, or the kube-rs conditions pipeli
 - Does the CRD have `status` before the first release?
 - Is the hub lossless, and is there a round-trip test?
 - Does `kubectl get <kind>` answer the question the user actually has?
+- Which fields do clients need to filter on? Declare the few `selectableFields`; do not expect cache `MatchingFields` to use them without an `IndexField`.

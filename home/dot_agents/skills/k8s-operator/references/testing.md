@@ -1,4 +1,4 @@
-**Load this reference when:** choosing a test layer for an operator, scaffolding envtest or kind, writing reconcile table tests, building upgrade or RBAC verification, or proving that drift repair works.
+**Load this reference when:** choosing a test layer for an operator, scaffolding envtest or kind, writing reconcile table tests, building upgrade or RBAC verification, or proving that drift repair works. For the full cross-topic review matrix, see [review.md](review.md).
 
 ## Contents
 
@@ -36,6 +36,7 @@ The unit layer stays small on purpose. Every assertion that depends on what the 
 | Finalizer blocking, `deletionTimestamp` | envtest | real apiserver | The API server enforces it; GC does not run |
 | Conversion between served versions | envtest | apiserver + webhook host | Round-trip must go through the real conversion path |
 | Cache/index/watch wiring | envtest | manager against envtest | Index registration and mapping functions fail only when wired |
+| Cache scope and read path | envtest (manager with `cache.Options`) | real manager + cache | Filtered objects return `NotFound`; `MatchingFields` needs the registered index; reads after `mgr.Start` are cached, before it fail with `ErrCacheNotStarted` |
 | Owner-reference cascade deletion | kind | real GC | envtest has no garbage collector |
 | Workload actually starts (image, probes, scheduling) | kind | real kubelet | Nothing below kind runs a pod |
 | RBAC the ServiceAccount actually has | kind | `SubjectAccessReview` / `kubectl auth can-i` | envtest does not authorize by default |
@@ -43,6 +44,13 @@ The unit layer stays small on purpose. Every assertion that depends on what the 
 | Drift repair after tampering | chaos | `operator-chaos` | Only this asks "does it converge back" |
 | Webhook request parsing, CRD decoding | fuzz | `go test -fuzz` | Adversarial input, cheap to run |
 | Scale behaviour (thousands of CRs) | perf | kind + a load generator | Queue latency and cache memory need a real cluster |
+| Steady-state churn, restart/auth storm, cardinality | perf | idle soak with converged CRs; controller restart with N CRs; counting fake authenticator; metric scrape series count | Timestamp/write loops, startup stampede, login fan-out, and stale label series only appear over time and at scale ([performance.md](performance.md), [observability.md](observability.md)) |
+| Sharding, rebalance, watch reconnect, leader failover | perf / chaos | shards + sharder (or server-side shard selector), forced watch drop/410, replica kill | Handoff cannot be proven by reconcile unit tests; API-server watcher CPU and per-shard cache must be measured together ([performance.md](performance.md)) |
+| Node drain / leader handoff / upgrade skew | kind (pre-release) | `kubectl drain`, leader pod kill, minor upgrade | PDBs, graceful shutdown, lease release and mixed-version compatibility ([operations.md](operations.md)) |
+| Restore into a clean cluster | pre-release DR drill / nightly | backup tool + clean kind or real cluster | Data and user path recovery, RTO/RPO, restore ordering and operator behaviour after restore ([fleet-dr.md](fleet-dr.md)) |
+| Supply-chain admission policy | CI policy tests + kind | Kyverno CLI/`ImageValidatingPolicy`, policy-controller, cosign | Unsigned, wrong signer/issuer, wrong builder and below-SLSA-level images must be denied; the pinned release digest accepted; envtest/fake cannot verify signatures |
+| Audit policy | pre-release / kind with audit log config | API server audit policy + sink | Secret reads/writes carry no `data`; human vs operator SA writes attributable; CRD/RBAC/webhook changes at `Request`; sink loss alerts ([compliance.md](compliance.md)) |
+| Rust workflow | CI + kind | `cargo test`, `cargo clippy --all-targets -- -D warnings`, crdgen diff, kind | The Go checklist does not run in a Rust repository; verify the locked kube-rs/k8s-openapi versions |
 
 ## Unit tests and the fake client
 
@@ -60,7 +68,9 @@ r := &ThingReconciler{Client: c, Scheme: scheme, Recorder: record.NewFakeRecorde
 ```
 
 - **`WithStatusSubresource` is mandatory** for any CRD that has one; without it the fake accepts status writes the cluster would drop.
-- **`WithIndex` mirrors the manager's field indexers**; a list without it fails with "no index with name" — at runtime, only in the test.
+- **Do not test RBAC against the fake or envtest.** They do not authorize; a get-only role that breaks the informer is only caught in kind or by `kubectl auth can-i`/`SubjectAccessReview` (see [RBAC verification](#rbac-verification)).
+- **`WithIndex` mirrors the manager's field indexers**; a list without it fails with "no index with name" — at runtime, only in the test. A fake-client test cannot prove that the manager registered the same index or that `cache.Options` selectors are in effect — use envtest with the real manager for cache wiring.
+- **The fake client has no cache staleness or informers.** Read-after-write looks immediate there; do not assert consistency properties against it. Test idempotency by calling `Reconcile` twice, and test stale-read tolerance by seeding the pre-write state on a second call.
 - **`interceptor.Funcs`** injects `Conflict`, `Forbidden`, timeouts and write counting — the only practical way to test the retry loop and the "zero writes on the second pass" property.
 - **What it does not do:** defaulting, pruning, CEL, conversion, `generation` bumps, admission webhooks, garbage collection, RBAC. Anything asserting those is a false test — move it to envtest.
 
@@ -70,8 +80,8 @@ r := &ThingReconciler{Client: c, Scheme: scheme, Recorder: record.NewFakeRecorde
 
 ```console
 go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
-setup-envtest use 1.37.x -p path          # pin a supported minor; prints the assets dir
-export KUBEBUILDER_ASSETS="$(setup-envtest use 1.37.x -p path)"
+setup-envtest use 1.38.x -p path          # pin the current supported minor; prints the assets dir
+export KUBEBUILDER_ASSETS="$(setup-envtest use 1.38.x -p path)"
 go test ./... -count=1
 ```
 
@@ -124,7 +134,7 @@ Use `Eventually` only where something asynchronous exists (envtest with a runnin
 kind gives a real cluster: real garbage collector, real scheduler, real kubelet, real image pull.
 
 ```console
-kind create cluster --name e2e --image kindest/node:v1.37.0
+kind create cluster --name e2e --image kindest/node:v1.38.0
 docker build -t example/thing-operator:dev .
 kind load docker-image example/thing-operator:dev --name e2e
 kubectl apply -f config/crd/bases/example.com_things.yaml
@@ -143,7 +153,7 @@ kubectl wait --for=condition=Ready thing/sample --timeout=120s
 
 Killing a pod proves the Deployment controller works, not your operator. The operator's core promise is *convergence after tampering*, and only fault injection aimed at the managed graph tests it.
 
-`operator-chaos` (OpenDataHub) injects operator-specific faults across five modes — **CLI** (experiments against a live cluster), **SDK/transport** (faults inside `client` calls), **controller** (injected into the manager's client), **fuzz** (Go's native fuzz engine over fault combinations, no cluster) — with ~20 failure types, including: `[OCHAOS]`
+`operator-chaos` (OpenDataHub) injects operator-specific faults across **four** modes — **CLI** (experiments against a live cluster), **SDK** (faults inside `client.Client` calls), **controller** (injected into the manager's client), **fuzz** (Go's native fuzz engine over fault combinations, no cluster) — with ~20 failure types, including: `[OCHAOS]`
 
 | Failure type | What it tampers with | What it proves |
 |---|---|---|
@@ -156,6 +166,9 @@ Killing a pod proves the Deployment controller works, not your operator. The ope
 | `LeaderElectionDisrupt` | breaks the lease | failover without split-brain writes |
 | `ResourceDeletion` / `SecretDeletion` | deletes a managed child or its credentials | rebuild path and condition reporting |
 | `ClientFault` | errors, throttling, latency in API calls | backoff, rate limiting, partial-failure handling |
+| `QuotaExhaustion` | creates a restrictive ResourceQuota | quota rejection yields a stable condition/event and bounded retry, not a hot loop |
+| `PDBBlock` | creates a PDB with `maxUnavailable: 0` | drain/eviction blocking is surfaced and the operator does not create zero-disruption PDBs |
+| `NamespaceDeletion` | deletes a namespace | deletion storm/finalizer cleanup completes without deadlock |
 
 A chaos experiment asserts the *whole graph*, not one object: after the fault clears, every managed child is restored, the CR returns to its previous condition, no duplicate children exist, and the reconcile rate settles back to baseline. Run the fuzz mode in CI (no cluster) and the CLI experiments nightly or before a release.
 
@@ -188,7 +201,7 @@ Corpus files under `testdata/fuzz/FuzzX/` replay under a plain `go test`, so a c
 Operator performance is API interactions and queue behaviour, not a micro-benchmark of one function. Measure:
 
 - **Reconcile duration** per CR, and **API calls per reconcile** (interceptor counter) — both grow with the size of the desired graph.
-- **Queue latency** (`workqueue_depth`, `workqueue_latency` metrics) as CR count rises.
+- **Queue latency** (`workqueue_depth`, `workqueue_queue_duration_seconds`, `workqueue_adds_total` metrics) as CR count rises.
 - **Cache memory** with and without a label-selector cache and a `Transform` that strips `managedFields`.
 - **Convergence time** after a bulk change (all CRs updated at once): the retry/backoff policy decides whether this is smooth or a thundering herd.
 
@@ -212,7 +225,7 @@ kubectl get crd things.example.com -o jsonpath='{.status.storedVersions}{"\n"}'
 kubectl get thing sample -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
 ```
 
-- **`storedVersions` is an obligation.** If it still lists the old version, objects remain persisted there; dropping the version from `spec.versions` strands them. Run a rewrite pass or `StorageVersionMigration`, then confirm.
+- **`storedVersions` is an obligation.** If it still lists the old version, objects remain persisted there; dropping the version from `spec.versions` strands them. Run a rewrite pass or `StorageVersionMigration` (GA in Kubernetes 1.37), then confirm.
 - **Upgrade twice**: previous → new, and new → previous (the rollback must be possible, or written down as impossible and why).
 - **Leader election is part of the upgrade**: two old replicas plus two new ones during rollout must not both write the same children.
 
@@ -246,15 +259,15 @@ kubectl get things -A --no-headers | wc -l                      # must reach 0
 ```
 
 - **Ordered cleanup must not require a specific order.** If object A's finalizer waits for B's deletion while B waits for A's parent, both stay. Break the cycle with a declared dependency order or by making cleanup independent.
-- **Bound each cleanup attempt, not the deletion as a whole.** A per-call timeout stops a stuck external system from pinning a worker and lets the pass report `Ready=False, reason=CleanupBlocked`; an overall deletion deadline is a promise the API server cannot enforce (see [finalizers.md](finalizers.md#never-block-on-a-human)).
+- **Bound each cleanup attempt, not the deletion as a whole.** A per-call timeout stops a stuck external system from pinning a worker and lets the pass report `Ready=False, reason=CleanupBlocked`; an overall deletion deadline is a promise the API server cannot enforce (see [reconcile.md](reconcile.md#never-block-on-a-human)).
 
 ## CI tiers: what runs when
 
 | Tier | Runs | Budget | Rule |
 |---|---|---|---|
-| **Every PR** | `go vet`, `golangci-lint`, unit + fake client, **envtest**, CRD regeneration diff, `govulncheck`, short fuzz (30 s/target) | < 10 min | No Docker, no real cluster |
+| **Every PR** | `go vet`, `golangci-lint`, unit + fake client, **envtest**, CRD regeneration diff, `govulncheck`, short fuzz (30 s/target), cosign/SBOM/policy unit tests | < 10 min | No Docker, no real cluster |
 | **Path-triggered / merge** | **kind E2E** (only when `api/`, controllers, `config/`, `Dockerfile`, `go.mod` change), `operator-chaos` fuzz mode (no cluster), conversion round-trip | < 30 min | Path filters in the workflow, not a wish |
-| **Nightly / pre-release** | full kind E2E, `operator-chaos` CLI experiments on a real cluster, scale run, upgrade-from-previous, RBAC assertions, finalizer storm | overnight | Every result is an artifact the release cites |
+| **Nightly / pre-release** | full kind E2E, `operator-chaos` CLI experiments on a real cluster, scale run, upgrade-from-previous, RBAC assertions, finalizer storm, node-drain/leader-kill drill, restore-into-clean-cluster drill | overnight | Every result is an artifact the release cites |
 
 `-race` on the controller tests is worth the cost: reconcile goroutines share the cache, and the race detector is the only thing that sees a mutation escaping a `DeepCopy`.
 
@@ -272,5 +285,11 @@ kubectl get things -A --no-headers | wc -l                      # must reach 0
 | `kind load docker-image <img> --name e2e` | make a local image reachable |
 | `kubectl wait --for=condition=Ready <cr> --timeout=120s` | the only acceptable "wait for it" |
 | `kubectl get crd <plural>.<group> -o jsonpath='{.status.storedVersions}'` | storage-version migration check |
-| `operator-chaos experiment run --config chaos.yaml` | one drift experiment |
+| `operator-chaos run chaos.yaml` | one drift experiment (add `--profile`, `--set`, `--timeout` as needed) |
 | `kubectl auth can-i --list --as=system:serviceaccount:<ns>:<sa>` | actual permissions |
+
+## Sources
+
+| Tag | Source |
+|---|---|
+| `[OCHAOS]` | operator-chaos documentation — https://opendatahub-io.github.io/operator-chaos/ |

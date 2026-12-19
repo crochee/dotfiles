@@ -39,14 +39,14 @@ The tools are the standard library plus a small, deliberate set: `testing`, `tes
 | Gate | Catches | Command |
 |---|---|---|
 | Type checker, `go build` | Type errors, unused imports, missing returns | `go build ./...` |
-| `go vet` | `printf`, `copylocks`, `lostcancel`, `loopclosure`, `waitgroupgo` (`waitgroup` before 1.27), `hostport`, `stdversion`, `unusedresult` | `go vet ./...` |
+| `go vet` | `printf`, `copylocks`, `lostcancel`, `loopclosure`, `waitgroup`, `hostport`, `stdversion`, `unusedresult` | `go vet ./...` |
 | `gofmt`/`gofumpt` | Formatting drift and review noise | `gofmt -l .` |
 | `golangci-lint` (curated) | `errcheck`, `staticcheck`, `govet`, `ineffassign`, `bodyclose`, `noctx`, `errorlint`, `gosec`, `revive` | `golangci-lint run` |
 | `stdversion` (via `go test`) | A stdlib symbol newer than the module's `go` directive | `go test ./...` |
 | `govulncheck` | Reachable CVEs, with the call path | `govulncheck ./...` |
 | `go mod tidy -diff` | Untidy `go.mod`/`go.sum` | `go mod tidy -diff` |
 
-`go vet` is part of `go test`: a vet failure fails the test run. That is why `go test ./...` is the cheapest complete gate.
+`go test` runs only a high-confidence subset of vet checks (`atomic`, `bools`, `buildtag`, `directive`, `errorsas`, `ifaceassert`, `nilfunc`, `printf`, `stdversion`, `stringintconv`, `tests`); `copylocks`, `lostcancel`, `loopclosure`, `hostport`, `waitgroup`, and `unusedresult` require `go vet ./...`. Run both.
 
 ## The decision table: risk to layer
 
@@ -65,7 +65,7 @@ The tools are the standard library plus a small, deliberate set: `testing`, `tes
 | **UI E2E** | `playwright-go`, only if the artifact is a UI | WASM/server-rendered front end, ≤5 journeys | A user can finish the critical journey |
 | **Benchmark** | `testing.B` + `b.Loop` + `benchstat` | Any hot path with a baseline | Function-level regression, statistically judged |
 | **Load / stress / soak** | `vegeta`, `k6`, or `ghz` for gRPC | Any SLO | Saturation point, p99, leak over hours |
-| **Mutation** | `ooze`, `gremlins`, or `go-mutesting` | Weekly on domain packages; `--in-diff` on risky PRs | That the suite fails when behaviour changes |
+| **Mutation** | `gremlins unleash --diff` (actively maintained); `ooze`/`go-mutesting` are older fallbacks | Weekly on domain packages; `--diff` on risky PRs | That the suite fails when behaviour changes |
 | **Smoke** | A `cmd/smoke` binary or a scripted deploy gate | After every deploy | Deployability in under a minute |
 | **Compatibility** | CI matrix: `GOOS`/`GOARCH`, Go floor, DB versions | Anything shipped as a binary or against a DB | Every supported combination actually runs |
 | **Acceptance** | Human sign-off against written criteria | Every user-visible release | Business correctness — not automatable |
@@ -139,7 +139,7 @@ func TestRetryDeadline(t *testing.T) {
 }
 ```
 
-The bubble requires a pure-Go test binary (no cgo, so no `-race` with cgo) and forbids `t.Parallel` inside it; the `go1.25` build tag keeps the file out of an older toolchain's build.
+The `*testing.T` passed to `synctest.Test` must not call `T.Run`, `T.Parallel`, or `T.Deadline`; avoid network and external processes inside the bubble. cgo packages and `-race` work under Go 1.27 (test packages importing C directly remain unsupported by `go test`). Keep the `//go:build go1.25` tag so older toolchains skip the file.
 
 **`goleak`** turns one leaked goroutine into a failing test binary. Run it from `TestMain` for packages that start goroutines:
 
@@ -185,16 +185,24 @@ A build tag keeps the slow suite out of the default `go test ./...`, which is wh
 ```go
 //go:build integration
 
+// Import github.com/testcontainers/testcontainers-go/modules/postgres
+// and github.com/testcontainers/testcontainers-go; ctr is *postgres.PostgresContainer.
 package store_test
 
 func TestChargeIsAtomic(t *testing.T) {
 	ctx := t.Context()
-	pg := testcontainers.Run(ctx, "postgres:17-alpine",
-		testcontainers.WithExposedPorts("5432/tcp"),
-		testcontainers.WithEnv(map[string]string{"POSTGRES_PASSWORD": "test"}),
+	ctr, err := postgres.Run(ctx, "postgres:19-alpine",
+		postgres.WithDatabase("test"),
+		postgres.WithUsername("test"),
+		postgres.WithPassword("test"),
+		postgres.BasicWaitStrategies(),
 	)
-	testcontainers.CleanupContainer(t, pg) // removed even if the test fails
-	// … connect via pg.MustConnectionString(ctx), create the schema, run the case
+	if err != nil {
+		t.Fatal(err)
+	}
+	testcontainers.CleanupContainer(t, ctr) // removed even if the test fails
+	dsn := ctr.MustConnectionString(ctx, "sslmode=disable")
+	// connect via dsn, create the schema, run the case
 }
 ```
 
@@ -279,8 +287,7 @@ drift. Assert the **invariant**; provider failure is its own risk.
   `synctest`, assert the backoff is bounded; a truncated SSE stream must surface as an error, not a
   partial success.
 - **The generator feeds inputs, not expected outputs** — the invariant is the oracle.
-- **Pin `httptape` and `mockllm`**: both are young; keep `httptest` plus your own committed tape JSON
-  as the fallback.
+- **Pin `httptape` and `mockllm` to concrete versions**: `httptape` requires a Go 1.26 floor (use `httptest` plus your own committed tape JSON on older floors); `mockllm` is early-stage; `gock` is unmaintained, prefer `httptest` or a small `http.RoundTripper`.
 - **Only the scheduled probe observes provider drift**; it alerts rather than blocks.
 
 ## Test doubles: hand-written fakes first
@@ -341,11 +348,11 @@ go tool cover -func=cover.out | awk '$1 ~ /\/pkg\// && $3+0 < 70 {print}'
 
 Set the threshold per package (70–80% for domain logic, no target for generated code), and ratchet rather than jumping to a number. The per-package number only counts the package's own statements — `-coverpkg=./...` measures a flow across packages and belongs to the integration or E2E run, not to the unit gate.
 
-**Mutation testing** is the only check on whether the assertions have teeth. `ooze` and `gremlins` are the maintained runners; `go-mutesting` still works on older trees. Run it weekly on domain packages and `--in-diff` on risky PRs; a surviving mutant on a boundary condition is a missing test, not a tool bug.
+**Mutation testing** is the only check on whether the assertions have teeth. Gremlins is the actively maintained runner (`gremlins unleash --diff`); `ooze` and `go-mutesting` are older fallbacks. Run it weekly on domain packages and `--diff` on risky PRs; a surviving mutant on a boundary condition is a missing test, not a tool bug.
 
 ## Race discipline
 
-`go test -race` is a **hard CI gate**, not a local convenience. The race detector needs cgo, so the race job must not set `CGO_ENABLED=0`:
+`go test -race -count=1` is a **hard CI gate**, not a local convenience. The race detector needs cgo, so the race job must not set `CGO_ENABLED=0`:
 
 ```bash
 CGO_ENABLED=1 go test -race -shuffle=on ./...
@@ -373,7 +380,7 @@ Fast feedback and deep verification are different jobs. Running everything on ev
 
 | Tier | Runs | Budget | Rule |
 |---|---|---|---|
-| **Every PR** | `gofmt -l`, `go vet`, curated `golangci-lint`, `go test -race -shuffle=on ./...`, fuzz corpus replay (implicit), `govulncheck`, `go mod tidy -diff` | < 10 min | No Docker, no network, nothing long |
+| **Every PR** | `gofmt -l`, `go vet`, curated `golangci-lint`, `go test -race -shuffle=on -count=1 ./...`, fuzz corpus replay (implicit), `govulncheck -test`, `go mod tidy -diff` | < 10 min | No Docker; network only for module/vuln-DB fetch (or cache/pin `-db`); nothing long |
 | **Merge / nightly** | Integration (`-tags integration`) against the DB matrix, timed fuzz per parser, `benchstat` comparison, contract verification, short load or soak | < 45 min | Deterministic budgets; publish artifacts |
 | **Weekly / pre-release** | Hours-long soak, mutation report, full compatibility matrix (targets × Go floor × DB versions), E2E journeys, chaos game day, rollback drill, UAT sign-off | overnight | Every result is an artifact a release cites |
 
@@ -407,14 +414,14 @@ No suite converts into business correctness. Three gaps stay in the process:
 - **Authorization:** `gosec` and `govulncheck` do not prove a tenant cannot read another tenant's row. Only object-level tests with two tenants do — see [security.md](security.md#authentication-authorization-and-tokens).
 - **Configuration and environment drift:** the same binary must be tested with the config production actually uses; a staging config that differs in one flag invalidates the soak.
 
-Compatibility matrix, observability validity, and rollback are defined where they belong: [shipping.md](shipping.md#compatibility-matrix), [observability.md](observability.md#slos-alerts-and-the-acceptance-test), [shipping.md](shipping.md#smoke-canary-and-rollback).
+Compatibility matrix, observability validity, and rollback are defined where they belong: [delivery.md](delivery.md#compatibility-matrix), [diagnostics.md](diagnostics.md#slos-alerts-and-the-acceptance-test), [delivery.md](delivery.md#smoke-canary-and-rollback).
 
 ## Command reference
 
 | Command | Purpose |
 |---|---|
 | `go test ./...` | run every test in the module |
-| `go test -race -shuffle=on ./...` | the PR gate: races and order dependence |
+| `go test -race -shuffle=on -count=1 ./...` | the PR gate: races and order dependence |
 | `go test -count=1 ./...` | ignore the result cache |
 | `go test -run '^TestParsePort$/max' ./pkg` | one named subtest |
 | `go test -short ./...` | skip the heavy cases the test marks |
@@ -426,6 +433,6 @@ Compatibility matrix, observability validity, and rollback are defined where the
 | `go tool pprof -top ./pkg.test cpu.out` | read the profile |
 | `go test -json ./...` | machine-readable output (1.27 adds `OutputType`) |
 | `go fix -diff ./...` | the modernizers' patch, reviewed before applying |
-| `go vet ./...` | `copylocks`, `waitgroupgo`, `hostport`, `stdversion`, `printf` |
+| `go vet ./...` | `copylocks`, `waitgroup`, `hostport`, `stdversion`, `printf` |
 
 `golangci-lint` applies the repository's configured linters on top of what `go vet` checks. A new finding is a bug to fix or a linter to disable in config with the reason written beside it — never an inline `//nolint` without a reason.

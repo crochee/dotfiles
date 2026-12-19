@@ -3,7 +3,7 @@ name: golang-dev
 description: "Produces Go that survives review and scale: documented APIs, branchable errors, leak-free concurrency, hardened services, fast hot paths, and gates that catch what the compiler cannot. Use when writing or reviewing Go; laying out modules and packages; debugging goroutines, races or leaks with pprof; building HTTP/gRPC/SQL services (chi, gin, connect, sqlc); writing table-driven, fuzz or LLM replay tests; or wiring CI and release images. Not for shell or CI work with no Go source, another language's toolchain, CRD/reconcile semantics (k8s-operator), or a Go toolchain upgrade. 中文：写/审 Go、模块设计、并发与竞态、HTTP/gRPC/SQL 服务、测试与 fuzz、性能与 GC、安全、CI 与发布。"
 license: MIT
 metadata:
-  version: "2.1.0"
+  version: "2.3.0"
 ---
 
 # Go Development
@@ -12,7 +12,7 @@ Produces Go that survives review and scale: an exported API documented at the sy
 
 Go trades compile-time proof for simplicity. `nil` dereferences, data races, ignored errors, lost cancellations, and wrong authorization all compile. **The gates replace the type system**: `go vet` + a curated linter + `-race` + `-shuffle` + fuzz corpus + per-package coverage are what make the implicit explicit, so treat them as part of the language rather than as optional tooling.
 
-Covers Go 1.24 through 1.27. Gate every version-specific API on the module's `go` directive, not the installed toolchain: since Go 1.27, `go test` runs the `stdversion` vet check by default and fails a symbol newer than the module's floor.
+Covers Go 1.24 through 1.27 (currently supported releases are 1.27.x and 1.26.x; 1.24/1.25 are EOL). Gate every version-specific API on the module's `go` directive, not the installed toolchain: since Go 1.27, `go test` runs the `stdversion` vet check by default and fails a symbol newer than the module's floor.
 
 ## When to Use
 
@@ -30,13 +30,13 @@ Not for: shell or YAML editing with no Go source, another language's toolchain, 
 
 ## Workflow
 
-1. **Establish the floor.** Read `go.mod` (`go` directive, module path), `go.work`, `cmd/`+`internal/` layout, and the CI gate. Decide the oldest supported Go version; every decision below is gated on it. *Exit:* floor, layout, and the repo's gate commands are stated. → [architecture-and-modules.md](references/architecture-and-modules.md)
-2. **Fix the package and API surface.** Write the `Symbol | Signature | Purpose` table before code: constructor, zero value, receiver kind, interface ownership, error contract. *Exit:* every exported identifier added or changed has a documented signature and a named owner. → [api-idioms.md](references/api-idioms.md)
+1. **Establish the floor.** Read `go.mod` (`go` directive, module path), `go.work`, `cmd/`+`internal/` layout, and the CI gate. Decide the oldest supported Go version; every decision below is gated on it. *Exit:* floor, layout, and the repo's gate commands are stated. → [design.md](references/design.md)
+2. **Fix the package and API surface.** Write the `Symbol | Signature | Purpose` table before code: constructor, zero value, receiver kind, interface ownership, error contract. *Exit:* every exported identifier added or changed has a documented signature and a named owner. → [design.md](references/design.md)
 3. **Name the risk, then write the failing test.** Table-driven for logic, fuzz for any parser, `-race` for anything concurrent, build-tagged integration for I/O, and a contract test at a cross-team boundary. *Exit:* the new test fails for the reason expected, and its owning layer is written down. → [testing.md](references/testing.md)
-4. **Implement along the runtime boundary.** Derive and cancel a context at the entry point; give every goroutine an owner and a stop condition; make the server's four timeouts and shutdown path explicit; keep I/O out of the domain package. *Exit:* no goroutine without a stop, no context in a struct, no blocking call inside a lock. → [concurrency.md](references/concurrency.md), [services.md](references/services.md), [data-and-storage.md](references/data-and-storage.md)
+4. **Implement along the runtime boundary.** Derive and cancel a context at the entry point; give every goroutine an owner and a stop condition; make the server's four timeouts and shutdown path explicit; keep I/O out of the domain package. *Exit:* no goroutine without a stop, no context in a struct, no blocking call inside a lock. → [runtime.md](references/runtime.md), [services.md](references/services.md)
 5. **Harden what faces the network.** Body and depth limits, authz checked per object, secrets from the environment and never logged, tokens from `crypto/rand`, outbound calls bounded. *Exit:* each negative path has a test (401/403/404/413/429). → [security.md](references/security.md)
-6. **Measure before optimizing.** Profile with pprof before touching code; set `GOMEMLIMIT`; verify with `benchstat` rather than one run. *Exit:* the profile excerpt and the before/after `benchstat` are quoted. → [performance.md](references/performance.md), [observability.md](references/observability.md)
-7. **Ship through the rails.** Static build, distroless non-root image, module and vulnerability gates, compatibility matrix, then smoke → canary → SLO-gated shift with a drilled rollback. *Exit:* the gate output is quoted, the previous digest is pinned, and a rollback was exercised. → [shipping.md](references/shipping.md), [supply-chain.md](references/supply-chain.md)
+6. **Measure before optimizing.** Profile with pprof before touching code; set `GOMEMLIMIT`; verify with `benchstat` rather than one run. *Exit:* the profile excerpt and the before/after `benchstat` are quoted. → [diagnostics.md](references/diagnostics.md)
+7. **Ship through the rails.** Static build, distroless non-root image, module and vulnerability gates, compatibility matrix, then smoke → canary → SLO-gated shift with a drilled rollback. *Exit:* the gate output is quoted, the previous digest is pinned, and a rollback was exercised. → [delivery.md](references/delivery.md)
 
 ## Quick Decisions
 
@@ -77,7 +77,7 @@ Not for: shell or YAML editing with no Go source, another language's toolchain, 
 | Shutdown | `signal.NotifyContext` → `srv.Shutdown(ctx)` with a deadline < the pod's grace period |
 | Middleware | `func(http.Handler) http.Handler`; wrappers implement `Unwrap()` |
 | gRPC / Connect | Connect for new services (HTTP/1.1+2, `net/http` native); interceptors for auth, deadlines, recovery |
-| Body limits | `http.MaxBytesReader` on every upload path; depth and count caps in the decoder |
+| Body and header limits | `http.MaxBytesReader` plus `Server.MaxHeaderBytes`/`MaxHeaderValueCount`; check `Content-Length`, map `*http.MaxBytesError` to 413; depth/count caps in the decoder |
 
 ## Output Contract
 
@@ -109,20 +109,20 @@ Not for: shell or YAML editing with no Go source, another language's toolchain, 
 
 | Check | How to verify | Source |
 |---|---|---|
-| Exported symbols documented, names Go-shaped | `go doc -all ./…`, `revive`/`golint` doc rules | `[CRC]` |
+| Exported symbols documented, names Go-shaped | `go list ./... \| xargs -n1 go doc -all`, `revive` doc rules | `[CRC]` |
 | Errors are sentinels/types, wrapped once | grep `%w`, `errors.Is/As`, `Err` declarations | `[CRC]` |
 | No discarded error | `golangci-lint run` (`errcheck`) | `[LINT]` |
 | No context in a struct, no `nil` context | grep `context.Context` in type definitions; `containedctx` | `[LINT]` |
 | Every goroutine has a stop path | `go test -race` + `goleak.VerifyTestMain` | `[UBER]` |
 | No lock held across I/O | inspect `Lock()` scopes; `golangci-lint` (`copylocks`, `contextcheck`) | `[LINT]` |
 | Server timeouts and shutdown present | grep `http.Server{`; run the SIGTERM path | `[SEC]` |
-| Body, depth, and count caps on every input | grep `MaxBytesReader`, decoder limits | `[ASVS]` |
+| Body, header, depth, and count caps on every input | grep `MaxBytesReader`, `MaxHeaderBytes`, `MaxHeaderValueCount`, decoder limits | `[ASVS]` |
 | Authz checked per object, not per route | read the query: `WHERE tenant_id = $1`; negative tests for 401/403/404 | `[ASVS]` |
 | Secrets not logged, tokens from `crypto/rand` | grep `rand.` and log fields; redaction test | `[SEC]` |
 | Accept interfaces, return structs | `grep -rn "func New.*) [A-Z][a-zA-Z]* interface"` | `[GOOG]` |
 | No wall-clock sleeps in tests | grep `time.Sleep` in `*_test.go`; `synctest` where time matters | `[UBER]` |
 | `unsafe`/cgo boundary sound | A comment per conversion names its invariant; `go test -race` (checkptr on); every `C.CString` freed; no Go pointer retained by C | `[CGO]` |
-| Race detector clean, including `t.Parallel` | `go test -race -shuffle=on ./...` | `[DOC]` |
+| Race detector clean, including `t.Parallel` | `go test -race -shuffle=on -count=1 ./...` | `[DOC]` |
 | `go.mod` tidy, `go.sum` committed, floor respected | `go mod tidy -diff`, `go vet ./...` (`stdversion`) | `[MOD]` |
 | No reachable vulnerability | `govulncheck ./...` | `[GOVULN]` |
 | Test tiers honest | no integration test without a build tag; no slow tier in the PR gate | `[TEST]` |
@@ -131,18 +131,13 @@ Not for: shell or YAML editing with no Go source, another language's toolchain, 
 
 | File | Load when |
 |---|---|
-| [references/api-idioms.md](references/api-idioms.md) | Naming, doc comments, error design, receivers, interface ownership, generics and generic methods, functional options, zero-value design, modern stdlib helpers, logging in libraries. |
-| [references/architecture-and-modules.md](references/architecture-and-modules.md) | Module layout, `internal/`, `cmd/`, `go.work`, dependency direction, package size, wiring in `main`, `init()` discipline, avoiding a service locator, monorepo vs multi-module. |
-| [references/concurrency.md](references/concurrency.md) | Primitive choice, context rules, `errgroup`, `WaitGroup.Go`, channel ownership, `sync`/atomic, leak detection (`goleak`, `goroutineleak`), timers, `GOMAXPROCS`, structured shutdown. |
-| [references/services.md](references/services.md) | HTTP server timeouts, shutdown, routing, middleware, gRPC/Connect, queue consumers, client resilience (timeouts, retries, breakers), health endpoints, load shedding. |
-| [references/data-and-storage.md](references/data-and-storage.md) | `database/sql` and `pgx`, `sqlc`, transactions and isolation, pool sizing, context and statement timeouts, retryable errors, idempotency, outbox, migrations, N+1 and cache races. |
-| [references/testing.md](references/testing.md) | **The strategy spine:** risk→layer decision table, table-driven tests, `-race`/`-shuffle`, fuzz and seed corpus, `synctest`, `goleak`, build-tagged integration, `testcontainers-go`, contract (`pact-go`), third-party API stubs (`httptest`/`gock`), scheduled drift probes, LLM replay with invariant assertions, benchmarks/`benchstat`, mutation, per-package coverage, CI tiers, smoke and UAT. |
-| [references/observability.md](references/observability.md) | `log/slog` handlers and redaction, OpenTelemetry traces and metrics, RED/saturation signals, label cardinality, SLOs and burn-rate alerts, pprof in production, synthetic probes. |
-| [references/security.md](references/security.md) | Trust boundaries, input caps, `os.Root` path safety, secrets and rotation, authn/authz (JWT/session, object-level), password hashing, crypto choices, TLS, CORS/CSRF, SSRF, template and SQL injection. |
-| [references/performance.md](references/performance.md) | pprof (CPU/heap/block/mutex), allocations and escape analysis, `GOMEMLIMIT`/`GOGC`, `sync.Pool`, batching, `strings`/`[]byte` reuse, `benchstat`, `go tool trace`, PGO, SIMD. |
-| [references/unsafe-cgo-and-reflection.md](references/unsafe-cgo-and-reflection.md) | `unsafe.Pointer` conversions and aliasing lifetime, `checkptr`, reflection cost, cgo pointer rules and `cgo.Handle`, `C.CString` lifetime, `//go:linkname` ban, plugins, verifying with `-race`/ASan. |
-| [references/shipping.md](references/shipping.md) | Static build and ldflags, distroless image, toolchain pinning and compatibility matrix, CI mechanics (cache, `-race`, `-shuffle`), canary with SLO gates, rollback drill, release provenance. |
-| [references/supply-chain.md](references/supply-chain.md) | Module graph and `go.mod` hygiene, `govulncheck`, `gosec`, linter configuration, licences, version cooldowns, module proxy, SBOM, signing, `go:generate` and tool pinning. |
+| [references/design.md](references/design.md) | **APIs, packages, modules, wiring:** naming/doc comments, error design, receivers, interface ownership, generics/generic methods, constructors/options/zero value, modern stdlib helpers, repository/module layout, `internal/`/`cmd/`, `go.work`, dependency direction, package size, `init()` discipline, `main()` wiring, configuration, build tags. (Logging/metrics/tracing are in `diagnostics.md`.) |
+| [references/runtime.md](references/runtime.md) | **Concurrency and unsafe boundaries:** primitive choice, context rules, `errgroup`, `WaitGroup.Go`, channel ownership, `sync`/atomic, leak detection (`goleak`, `goroutineleak`), timers, `GOMAXPROCS`, `singleflight`, shutdown ordering, atomics memory model; `unsafe.Pointer` aliasing lifetime, `checkptr`, reflection, cgo pointer rules/`cgo.Handle`/`Pinner`, `C.CString` lifetime, `//go:linkname` ban, plugins, `-race`/ASan verification. |
+| [references/services.md](references/services.md) | **Servers and data:** HTTP timeouts/shutdown, routing/middleware, headers/body limits, gRPC/Connect, queue consumers, client resilience, health, TLS; driver choice (`pgx`/`sqlc`), pool sizing, contexts/`statement_timeout`, transactions/isolation/retries, idempotency, outbox, scalable queries, migrations, cache races, data-layer testing. |
+| [references/diagnostics.md](references/diagnostics.md) | **Performance and observability:** pprof CPU/heap/block/mutex, allocations/escape analysis, `GOMEMLIMIT`/`GOGC`, `sync.Pool`, batching, `strings`/`[]byte`, `benchstat`, `go tool trace`, PGO, SIMD; `slog`/redaction, OTel traces/metrics, RED/saturation, label cardinality, SLOs/burn-rate alerts, pprof safety, shutdown/flush, synthetic probes. |
+| [references/security.md](references/security.md) | Trust boundaries, input caps, `os.Root` path safety, secrets and rotation, authn/authz (JWT/session, object-level), password hashing, crypto choices, TLS/PQC, CORS/CSRF, SSRF, template/SQL/shell injection, audit surface. |
+| [references/delivery.md](references/delivery.md) | **Build, CI, supply chain, release:** static build/ldflags, distroless image, compatibility matrix, CI gates/actions, smoke/canary/rollback, module graph/proxy/vendor, `govulncheck`, `gosec`, linter config, licences, version cooldowns, SBOM/signing/SLSA provenance, `go:generate`/tool pinning, incident response, version milestones. |
+| [references/testing.md](references/testing.md) | **The strategy spine:** risk→layer decision table, table-driven tests, `-race`/`-shuffle`, fuzz and seed corpus, `synctest`, `goleak`, build-tagged integration, `testcontainers-go`, contract (`pact-go`), third-party API stubs (`httptest`), scheduled drift probes, LLM replay with invariant assertions, benchmarks/`benchstat`, mutation, per-package coverage, CI tiers, smoke and UAT. |
 
 ## Verification Checklist
 
@@ -150,7 +145,7 @@ Every change:
 
 - [ ] `gofmt -l .` (or `gofumpt -l .`) is empty; `go vet ./...` passes.
 - [ ] `golangci-lint run` reports nothing new; every new disable carries a reason.
-- [ ] `go test -race -shuffle=on ./...` passes, and the new test fails when the change is reverted.
+- [ ] `go test -race -shuffle=on -count=1 ./...` passes, and the new test fails when the change is reverted.
 - [ ] Parser or decoder boundaries have a fuzz target whose seed corpus is committed.
 - [ ] `go mod tidy -diff` is empty; no new dependency without a stated reason.
 - [ ] `govulncheck ./...` reports no reachable vulnerability.

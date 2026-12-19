@@ -18,7 +18,7 @@ Two version constraints bite: exactly one `k8s-openapi` feature may be enabled, 
 ## The custom resource
 
 ```rust
-#[derive(CustomResource, Serialize, Deserialize, Clone, Debug, JsonSchema)]
+#[derive(CustomResource, KubeSchema, Serialize, Deserialize, Clone, Debug)]
 #[kube(
     group = "example.com",
     version = "v1alpha1",
@@ -27,22 +27,25 @@ Two version constraints bite: exactly one `k8s-openapi` feature may be enabled, 
     shortname = "th",
     namespaced,
     status = "ThingStatus",
+    validation = "self.spec.min <= self.spec.max",
     printcolumn = r#"{"name":"Ready","type":"boolean","jsonPath":".status.conditions[?(@.type=='Ready')].status"}"#
 )]
 #[serde(rename_all = "camelCase")]
 pub struct ThingSpec {
     pub replicas: i32,
+    pub min: i32,
+    pub max: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
 }
 ```
 
 - `Option<T>` plus `#[serde(default)]` is what makes a field optional in the generated schema. A bare `String` is required, and a required field added to a served version breaks every stored object.
-- `#[kube(validation = "cel")]` turns `#[x_kube(validation = "self.min <= self.max")]` attributes into `x-kubernetes-validations`. This is the only way to get CEL from a derive; anything the derive cannot express goes into the YAML by hand or a webhook.
+- **CEL comes from `KubeSchema` + validation rules, not `validation = "cel"`.** Derive `KubeSchema` (not only `schemars::JsonSchema`) and use `#[kube(validation = "self.spec.min <= self.spec.max")]` (root-scoped; `or Rule::new(...).message(...)`) and `#[x_kube(validation = "...")]` on the type or field where `self` is that current schema node (`self.min <= self.max` on the spec); these become `x-kubernetes-validations`. Client-side evaluation is opt-in with `#[kube(cel)]` and the `kube/cel` feature. Anything the derive cannot express goes into the CRD YAML or admission policy; verify the exact attribute form against the locked kube version.
 - `#[kube(schema = "disabled")]` omits the structural schema — a non-structural CRD the API server will reject unless you replace it. Do not use it to silence a `JsonSchema` derive failure; fix the type.
 - `#[kube(scale = r#"{"specReplicasPath":".spec.replicas","statusReplicasPath":".status.replicas"}"#)]` adds the `/scale` subresource.
 - The CRD itself comes from `Thing::crd()` (`kube::CustomResourceExt`); a small `crdgen` binary that serialises it to YAML is the usual way to keep `config/crd/bases` in step with the code.
-- Types nested in the spec still need `JsonSchema`; `HashMap<String, String>` is fine, `serde_json::Value` is not structural.
+- Types nested in the spec still need `JsonSchema`/`KubeSchema`; `HashMap<String, String>` is fine, `serde_json::Value` is not structural.
 
 Status is a separate struct, stored under `status`, never mixed into the spec.
 
@@ -56,11 +59,15 @@ use kube::runtime::{
 
 async fn reconcile(thing: Arc<Thing>, ctx: Arc<Context>) -> Result<Action, Error> {
     // converge...
-    Ok(Action::requeue_after(Duration::from_secs(300)))
+    Ok(Action::requeue(Duration::from_secs(300)))
 }
 
 fn error_policy(thing: Arc<Thing>, err: &Error, ctx: Arc<Context>) -> Action {
-    Action::requeue(Duration::from_secs(30))
+    if err.is_permanent() {
+        // set Ready=False with a stable reason first
+        return Action::await_change();
+    }
+    Action::requeue(ctx.next_backoff(thing.uid())) // bounded per-object exponential delay
 }
 
 Controller::new(api_things, watcher::Config::default())
@@ -76,15 +83,17 @@ Controller::new(api_things, watcher::Config::default())
 
 `Controller::new` watches the primary type; `.owns()` adds a watch on children whose `ownerReferences` point at the CR (and, unlike controller-runtime, does **not** create the reference — you copy `thing.controller_owner_ref(&())` from `ResourceExt` into the child's `owner_references`); `.watches()` maps an unrelated object back to CRs.
 
+**Scope the watch, not just a filter.** kube-rs has no manager-level cache: each `watcher`'s config determines the list/watch stream, and the `Controller` store retains primary-kind objects in full. `.owns()` wraps a metadata-only watch and forwards owner triggers without retaining child objects in the Controller store; explicit `reflector` stores retain whatever they watch in full. Use `watcher::Config::default().labels("app.kubernetes.io/managed-by=thing-operator")` (and `.fields(...)` / a namespace-scoped `Api`) for high-cardinality kinds — selectors reduce stream volume and RBAC exposure even for metadata watches. `Api::get` is a direct API call — do not put it in a hot loop, and do not assume read-after-write through a reflector store. `[KUBERS]`
+
 The snippet needs `futures::StreamExt` (or `TryStreamExt`) in scope for `.for_each`, and the error policy is a plain `fn` returning `Action` — not a future, because the controller must decide the delay synchronously.
 
 | Action | Meaning |
 |---|---|
 |`await_change()` |finished; wake on the next event — the normal steady state |
-|`requeue(d)` / `requeue_after(d)` |wake again in `d`; the two names are historical aliases, use one consistently |
-|`delete()` |drop this object from the controller's store (the CR is gone) |
+| `requeue(d)` |wake again in `d`; there is no `requeue_after` alias in current kube-rs |
+| `await_change()` after a spec error |set a permanent condition and stop retrying; there is no `delete()` `Action` |
 
-The error policy is where requeue-on-failure lives. kube-rs applies **no** exponential backoff of its own in the default setup, so a fixed `requeue(30s)` on every error is a permanent 30-second retry storm for a permanently failing object. Either keep a per-object failure counter in the `Context` and double the delay, or distinguish permanent errors and return `await_change()` with a `Ready=False` condition set.
+The error policy is where requeue-on-failure lives. kube-rs applies **no** exponential backoff of its own in the default setup, so a fixed `requeue(30s)` on every error is a permanent 30-second retry storm for a permanently failing object. Either keep a per-object failure counter in the `Context` and double the delay, or distinguish permanent errors and return `await_change()` with a `Ready=False` condition set. `Config::default()` leaves `concurrency` at 0, meaning **unbounded concurrency**; always set `.with_config(Config::default().concurrency(N))` (or a deliberate bound) in production.
 
 ## Context and Api
 
@@ -97,25 +106,24 @@ Writes:
 ```rust
 use kube::api::{Patch, PatchParams, PostParams};
 
-api.patch("name", &PatchParams::default(), &Patch::Merge(&json!({
-    "status": { "conditions": conditions }
-}))).await?;
-
 // status subresource, last-writer-wins on the fields you send
 api.patch_status("name", &PatchParams::default(), &Patch::Merge(&json!({"status": status}))).await?;
 
 // status subresource, optimistic concurrency: 409 Conflict when resourceVersion moved
-if let Err(e) = api.try_update_status("name", &PostParams::default(), &status).await { /* retry */ }
+// replace_status takes the full object (with current metadata/resourceVersion)
+if let Err(e) = api.replace_status("name", &PostParams::default(), &full_object).await {
+    /* re-fetch and retry */
+}
 ```
 
-`patch_status` with `PatchParams::apply("field-manager")` (server-side apply) avoids the conflict loop entirely when you own the whole status object; `try_update_status` gives you real optimistic concurrency and must be retried **after re-fetching the object** — retrying the same `resourceVersion` fails identically.
+A normal `api.patch("name", ..., Merge({"status": ...}))` is ignored by the status subresource when `subresources.status` is enabled; always use `patch_status`/`replace_status`. `patch_status` with `PatchParams::apply("field-manager")` (server-side apply) avoids the conflict loop when you own the whole status object; `replace_status` gives real optimistic concurrency and must be retried **after re-fetching the object** — retrying the same `resourceVersion` fails identically.
 
 ## Finalizer helper
 
 ```rust
 use kube::runtime::finalizer::{finalizer, Event};
 
-let api: Api<Thing> = Api::all(ctx.client.clone());
+let api: Api<Thing> = Api::namespaced(ctx.client.clone(), thing.namespace().as_deref().unwrap_or("default"));
 finalizer(&api, "example.com/thing-cleanup", thing, |event| async {
     match event {
         Event::Apply(thing) => apply(thing, &ctx).await,
@@ -129,36 +137,34 @@ The helper implements the ordering the finalizer reference describes: it patches
 
 ## Conditions
 
-kube-rs ships a condition type and helpers for the standard shape (`type`, `status`, `reason`, `message`, `last_transition_time`, `observed_generation`). The module path moved between minors — `kube::core::conditions` in older releases, `kube::runtime::conditions` in current ones — so confirm against `cargo doc` for the locked version rather than against a blog post.
-
-What matters regardless of path:
+kube-rs has **no built-in status-condition helper type** (`kube::runtime::conditions` is only the re-exported `wait::conditions` wait predicates, and `kube::core::conditions` does not exist). Store `Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition>` under `status.conditions`, and maintain `last_transition_time` yourself (or use a maintained third-party helper) so it changes only when `status` changes.
 
 - Store `Vec<Condition>` under `status.conditions`, not a bespoke enum.
-- Use the provided constructor so `last_transition_time` changes only when `status` does; hand-rolling it produces a timestamp that flaps on every reconcile.
+- Only update `last_transition_time` when `status` changes; a timestamp rewritten on every pass creates churn.
 - Set `observed_generation` from `thing.metadata.generation` after the work for that generation is done.
 - Compute `Ready` as the conjunction and write it last.
-- `k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition` exists and serialises correctly, but has no transition-time maintenance — prefer the runtime type for anything you construct.
+- `k8s_openapi`'s `Condition` serialises correctly but has no transition-time maintenance; implement the transition helper once and test it.
 
 ## Store and watcher
 
 ```rust
-use kube::runtime::{reflector, watcher, Store};
+use kube::runtime::{reflector, watcher};
 
-let store: Store<Thing> = Store::new(&api);
-let stream = reflector(store.clone(), watcher(api.clone(), watcher::Config::default()));
+let (store, writer) = reflector::store::<Thing>();
+let stream = reflector(writer, watcher(api.clone(), watcher::Config::default()));
 tokio::spawn(async move { while stream.next().await.is_some() {} });
 
-if let Some(thing) = store.get(&ObjectRef::new("sample").within("default")) { /* Arc<Thing>, with the store read trait in scope */ }
+if let Some(thing) = store.get(&ObjectRef::new("sample").within("default")) { /* Arc<Thing> */ }
 ```
 
-`Store` is the equivalent of an informer cache: `get_state()` for everything, `get(&ObjectRef)` for one object. It is stale exactly like the Go cache — a read immediately after a write can return the previous object — and it hands out `Arc<T>`, so mutating through it is a shared-state bug. The `Controller` keeps its own internal store; a second `Store` is only for other consumers (an aggregated API, a scheduler, an HTTP server exposing the CRs). The snippet also needs `futures::StreamExt` for `.next()` and `ObjectRef` imported from whichever module the locked minor exports it from.
+The reflector store is the equivalent of an informer cache: `state()` for everything, `get(&ObjectRef)` for one object. It is stale exactly like the Go cache — a read immediately after a write can return the previous object — and it hands out `Arc<T>`, so mutating through it is a shared-state bug. The `Controller` keeps its own store for the primary kind; `.owns()` uses a metadata watch for children and only forwards owner triggers, so children are not retained in the Controller store (their watches still list/watch all matching objects and need RBAC). A second `store` is only for other consumers (an aggregated API, a scheduler, an HTTP server exposing the CRs). The snippet needs `futures::StreamExt` for `.next()` and the locked version's `ObjectRef` path.
 
 ## Leader election
 
 kube-rs provides none, so pick one deliberately:
 
 - **One replica**, with `replicas: 1` in the Deployment and a note in the deliverable. Honest, and correct for small clusters.
-- **Lease-based lock**: a `coordination.k8s.io/v1` `Lease` with `holder_identity` (pod name), `lease_duration_seconds`, `renew_time`. Acquire or renew, run the `Controller` future only while holding it, and drop the future when a renewal fails so the standby stops writing. The `kube-leader-election` crate implements the loop; the details that matter are the same as in Go — renew well inside the duration (a third), one lease name per operator, and an identity that differs per replica.
+- **Lease-based lock**: a `coordination.k8s.io/v1` `Lease` with `holder_identity` (pod name), `lease_duration_seconds`, `renew_time`. Acquire or renew, run the `Controller` future only while holding it, and drop the future when a renewal fails so the standby stops writing. The `kube-leader-election` crate implements the loop; keep `LeaseDuration > RenewDeadline > RetryPeriod` (Go defaults 15s/10s/2s), renew well inside the deadline, use one lease name per operator, and ensure each replica has a distinct holder identity.
 
 Note what dropping the future does and does not do: it stops new events, and an in-flight reconcile is cancelled at its next `.await`, which may be mid-write. A lease has a drain window for that reason — stop accepting, let the in-flight reconcile finish, then release.
 
@@ -169,16 +175,25 @@ There is no fake client and no envtest binding, so the split is different from G
 - **Pure functions** for desired state, naming, and condition computation: `#[test]`, no cluster.
 - **`#[tokio::test]` with a mock `Api`** where the type permits, or a thin trait around the operations the reconcile needs (create/patch/delete child) that a test implementation records.
 - **A kind cluster** for everything real: `kubectl apply` the generated CRD, `cargo run --bin controller`, apply a sample, `kubectl wait --for=condition=Ready`. Mark these `#[ignore]` and gate them on an env var.
-- Assertions on the cluster use `kube::runtime::wait::{await_condition, conditions::is_cr_ready}` inside `tokio::time::timeout`.
+- Assertions on the cluster use `kube::runtime::wait::await_condition` with a predicate (e.g. `|obj: Option<&Thing>| obj.is_some_and(|t| t.status_ready())`) inside `tokio::time::timeout`; there is no built-in `is_cr_ready` helper.
 
 `cargo clippy --all-targets -- -D warnings` before a review: most kube-rs mistakes (holding a `TempDir` guard across an await, unbounded channels, `unwrap` on API errors) are lints rather than runtime surprises.
 
 ## Pitfalls
 
-- `k8s-openapi` feature and cluster minor disagree: deserialisation drops fields silently or fails on unknown ones.
+- `k8s-openapi` feature older than the cluster minor: unknown fields are silently ignored, not rejected; a later full-object write can erase them. Match the cluster minor (or newer) and prefer patch/SSA when preserving unknown fields matters.
 - CEL written by hand in the YAML while the derive regenerates the CRD: `crdgen` overwrites it. Express it with `x_kube` or keep the CRD out of generation.
 - `owns()` without `owner_ref`: no child events, no cascade.
 - Error policy returning `requeue` unconditionally: a hot loop for a permanently invalid spec.
-- `try_update_status` retried without re-fetching: a guaranteed second conflict.
+- `replace_status` retried without re-fetching: a guaranteed second conflict.
 - Cloning the client per reconcile is cheap (it is an `Arc` inside); cloning the `Api` per call is also fine — recreating the `Client` per reconcile is not.
 - Mutating an `Arc<Thing>` obtained from a store.
+- Watching a high-cardinality kind with default `watcher::Config` (all namespaces, no selector) — the store holds every object; scope the watcher or read directly.
+- Assuming read-after-write through the store: a store read after a write can return the previous object, exactly like the Go cache.
+- `generation` predicate dropping metadata-only updates: setting `deletionTimestamp`, adding/removing a finalizer, annotation edits, and status recovery do not bump `generation`; allow those transitions explicitly (including the deletion transition) or omit the predicate.
+
+## Sources
+
+| Tag | Source |
+|---|---|
+| `[KUBERS]` | kube-rs documentation — https://docs.rs/kube/latest/kube/ |
