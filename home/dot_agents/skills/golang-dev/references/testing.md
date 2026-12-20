@@ -65,7 +65,7 @@ The tools are the standard library plus a small, deliberate set: `testing`, `tes
 | **UI E2E** | `playwright-go`, only if the artifact is a UI | WASM/server-rendered front end, ≤5 journeys | A user can finish the critical journey |
 | **Benchmark** | `testing.B` + `b.Loop` + `benchstat` | Any hot path with a baseline | Function-level regression, statistically judged |
 | **Load / stress / soak** | `vegeta`, `k6`, or `ghz` for gRPC | Any SLO | Saturation point, p99, leak over hours |
-| **Mutation** | `gremlins unleash --diff` (actively maintained); `ooze`/`go-mutesting` are older fallbacks | Weekly on domain packages; `--diff` on risky PRs | That the suite fails when behaviour changes |
+| **Mutation** | `mutator --changed` (installed with `crapper`/`dryer`); `gremlins unleash --diff` as a second opinion | Scoped to the package a risky change touched; full report weekly | That the suite fails when behaviour changes |
 | **Smoke** | A `cmd/smoke` binary or a scripted deploy gate | After every deploy | Deployability in under a minute |
 | **Compatibility** | CI matrix: `GOOS`/`GOARCH`, Go floor, DB versions | Anything shipped as a binary or against a DB | Every supported combination actually runs |
 | **Acceptance** | Human sign-off against written criteria | Every user-visible release | Business correctness — not automatable |
@@ -352,7 +352,23 @@ go tool cover -func=cover.out | awk '$1 ~ /\/pkg\// && $3+0 < 70 {print}'
 
 Set the threshold per package (70–80% for domain logic, no target for generated code), and ratchet rather than jumping to a number. The per-package number only counts the package's own statements — `-coverpkg=./...` measures a flow across packages and belongs to the integration or E2E run, not to the unit gate.
 
-**Mutation testing** is the only check on whether the assertions have teeth. Gremlins is the actively maintained runner (`gremlins unleash --diff`); `ooze` and `go-mutesting` are older fallbacks. Run it weekly on domain packages and `--diff` on risky PRs; a surviving mutant on a boundary condition is a missing test, not a tool bug.
+**Mutation testing** is the only check on whether the assertions have teeth. `mutator` (installed beside `crapper` and `dryer`) rewrites operators and literals in place and runs the suite once per mutant in a symlink overlay, leaving the working tree untouched:
+
+```bash
+mutator --scan ./internal/pricing/          # sites per function, no test runs
+mutator --changed                           # only files git reports as added or modified
+mutator ./internal/pricing/ --lines 42,43   # one function's sites
+mutator --changed --test-command "go test -race -count=1 ./internal/pricing/"
+```
+
+- **Exit codes:** `2` the baseline suite failed and nothing was recorded, `3` at least one mutant survived, `0` every executed mutant died *or nothing ran*.
+- **A kill is a failed test command, not an assertion.** A mutant that stops compiling, or that hangs past the timeout (10× the baseline, minimum 2 s), is recorded `killed` — `+` → `-` on a `string` is a build error, not a caught bug. Read the tests before quoting a 100% score.
+- **Uncovered sites never run** and stay out of the score; a run whose coverage command exercised nothing reports every site uncovered and still exits `0`.
+- **Go scoping:** the default command is `go test -count=1 ./<package of the mutated file>` at the nearest `go.mod`, so only that package's tests can kill its mutants — a cross-package assertion cannot. Coverage comes from `go test ./... -coverprofile=…` unless `--reuse-coverage` reads a report already on disk.
+- **What it mutates:** arithmetic, comparison, equality and logical operators (`*` → `/` one-way; `/` is never touched), `!` removal, and `true`/`false`, `0`/`1` flips. It never deletes a statement or replaces a return value, so a missing branch survives it.
+- **Survivors are the work:** write the test that fails on that mutant and re-run `--lines`, or record it as equivalent. `.metrics/mutate` keeps killed outcomes for unchanged functions, so a rerun costs only survivors plus rewritten functions.
+
+`gremlins unleash --diff` stays the second opinion (`ooze` and `go-mutesting` are older fallbacks). Run a scoped pass on the package a risky change touched and a full report weekly; a surviving mutant on a boundary condition is a missing test, not a tool bug.
 
 ## Race discipline
 

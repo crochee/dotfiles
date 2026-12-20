@@ -3,7 +3,7 @@ name: frontend-design
 description: "Produces a screen a user can finish a job on and a frontend that survives scale: flow and five-state coverage, a token-driven visual system, strict TypeScript, state and data architecture, the testing trophy, WCAG 2.2 AA, performance budgets and scored audits. Use when planning UX, building a design system or component library with Tailwind or CSS, implementing React/Next/Vite apps, choosing a test layer (Vitest, Testing Library, Playwright) or replaying an LLM response, fixing a templated or inaccessible UI, auditing accessibility, or reviewing a large TypeScript codebase. Not for backend or API contracts, or formal conformance statements (VPAT/ACR). 中文：UX 流程、设计系统、组件实现、状态与数据架构、前端测试抉择、可访问性、性能预算、界面审计。"
 license: MIT
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
 ---
 
 # Frontend Design & Engineering
@@ -134,7 +134,7 @@ Every mode ends with evidence: contrast ratios per pair, the axe command and out
 | [references/react-patterns.md](references/react-patterns.md) | Writing React components — accessible compound components, hooks, forms, dialogs, memoisation, code splitting. |
 | [references/architecture-and-state.md](references/architecture-and-state.md) | Choosing a rendering model, routing and data fetching, the state taxonomy, feature folders, module boundaries, micro-frontends, internationalisation and RTL layout. |
 | [references/typescript-discipline.md](references/typescript-discipline.md) | TypeScript at scale — `strict` flags, boundary parsing, exported-type contracts, `tsd`, exhaustive checks, TS 7 compiler. |
-| [references/testing.md](references/testing.md) | **The test spine:** trophy allocation, Vitest browser mode, Testing Library, MSW, Playwright, visual and accessibility tests, Pact, third-party API stubs and drift probes, LLM replay with invariant assertions, CI tiers, flake policy. |
+| [references/testing.md](references/testing.md) | **The test spine:** trophy allocation, Vitest browser mode, Testing Library, MSW, Playwright, visual and accessibility tests, Pact, third-party API stubs and drift probes, LLM replay with invariant assertions, CI tiers, flake policy, mutation of the pure-logic slice. |
 | [references/accessibility.md](references/accessibility.md) | Engineering WCAG 2.2 AA — semantics, focus management, live regions, dialogs, forms, motion, axe baseline, keyboard testing. |
 | [references/performance.md](references/performance.md) | Meeting Core Web Vitals — bundles, images, fonts, INP, React Compiler, RUM, motion budgets. |
 | [references/build-and-ci.md](references/build-and-ci.md) | Toolchain and monorepo — pnpm/Turborepo, ESLint flat config, Vite/Next build, caching, CI tiers, release. |

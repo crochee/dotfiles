@@ -14,6 +14,7 @@
 - [Upgrade testing](#upgrade-testing)
 - [RBAC verification](#rbac-verification)
 - [Finalizer storms](#finalizer-storms)
+- [Mutation: the decision layer](#mutation-the-decision-layer)
 - [CI tiers: what runs when](#ci-tiers-what-runs-when)
 - [Command reference](#command-reference)
 
@@ -51,6 +52,7 @@ The unit layer stays small on purpose. Every assertion that depends on what the 
 | Supply-chain admission policy | CI policy tests + kind | Kyverno CLI/`ImageValidatingPolicy`, policy-controller, cosign | Unsigned, wrong signer/issuer, wrong builder and below-SLSA-level images must be denied; the pinned release digest accepted; envtest/fake cannot verify signatures |
 | Audit policy | pre-release / kind with audit log config | API server audit policy + sink | Secret reads/writes carry no `data`; human vs operator SA writes attributable; CRD/RBAC/webhook changes at `Request`; sink loss alerts ([compliance.md](compliance.md)) |
 | Rust workflow | CI + kind | `cargo test`, `cargo clippy --all-targets -- -D warnings`, crdgen diff, kind | The Go checklist does not run in a Rust repository; verify the locked kube-rs/k8s-openapi versions |
+| A branch no test would notice | mutation | `mutator` over the decision layer, fake-client tests per mutant | Coverage of the reconcile body says nothing about whether an assertion would fail |
 
 ## Unit tests and the fake client
 
@@ -261,6 +263,24 @@ kubectl get things -A --no-headers | wc -l                      # must reach 0
 - **Ordered cleanup must not require a specific order.** If object A's finalizer waits for B's deletion while B waits for A's parent, both stay. Break the cycle with a declared dependency order or by making cleanup independent.
 - **Bound each cleanup attempt, not the deletion as a whole.** A per-call timeout stops a stuck external system from pinning a worker and lets the pass report `Ready=False, reason=CleanupBlocked`; an overall deletion deadline is a promise the API server cannot enforce (see [reconcile.md](reconcile.md#never-block-on-a-human)).
 
+## Mutation: the decision layer
+
+The reconcile body's branches — name derivation, diff, requeue policy, error classification — are ordinary Go and mutate like any other. `mutator` (installed beside `crapper` and `dryer`) rewrites operators and literals in place and runs the suite once per mutant in a symlink overlay, leaving the working tree untouched:
+
+```bash
+mutator --scan internal/controller/    # sites per function, no test runs
+mutator --changed                      # only files git reports as added or modified
+mutator internal/controller/ --lines 88,89
+mutator --changed --test-command "go test -count=1 ./internal/controller/"
+```
+
+- **The mutant command is the fake-client tier.** The default is `go test -count=1 ./<package of the mutated file>` at the nearest `go.mod`, so only that package's tests can kill its mutants; envtest per mutant is seconds to minutes per site and kind is out of the question. Keep envtest for API contracts, and use mutation to prove the unit tier has teeth.
+- **Exit codes:** `2` the baseline suite failed and nothing was recorded, `3` at least one mutant survived, `0` every executed mutant died *or nothing ran*.
+- **A kill is a failed test command, not an assertion:** a mutant that stops compiling, or that hangs past the timeout (10× the baseline, minimum 2 s), is recorded `killed`.
+- **Uncovered sites never run** and stay out of the score; a run whose coverage command exercised nothing reports every site uncovered and still exits `0`.
+- **What it mutates:** arithmetic, comparison, equality and logical operators (`*` → `/` one-way; `/` is never touched), `!` removal, `true`/`false`, `0`/`1`. It never deletes a statement, so a missing requeue branch survives it.
+- **Survivors are the work:** write the fake-client test that fails on that mutant and re-run `--lines`, or record it as equivalent. `.metrics/mutate` keeps killed outcomes for unchanged functions, so a rerun costs only survivors plus rewritten functions.
+
 ## CI tiers: what runs when
 
 | Tier | Runs | Budget | Rule |
@@ -287,6 +307,8 @@ kubectl get things -A --no-headers | wc -l                      # must reach 0
 | `kubectl get crd <plural>.<group> -o jsonpath='{.status.storedVersions}'` | storage-version migration check |
 | `operator-chaos run chaos.yaml` | one drift experiment (add `--profile`, `--set`, `--timeout` as needed) |
 | `kubectl auth can-i --list --as=system:serviceaccount:<ns>:<sa>` | actual permissions |
+| `mutator --scan internal/controller/` | list mutation sites in the decision layer, no test runs |
+| `mutator --changed --test-command "go test -count=1 ./internal/controller/"` | mutate the diff, fake-client tests per mutant |
 
 ## Sources
 

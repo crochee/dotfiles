@@ -3,7 +3,7 @@ name: golang-dev
 description: "Produces Go that survives review and scale: documented APIs, branchable errors, leak-free concurrency, hardened services, fast hot paths, and gates that catch what the compiler cannot. Use when writing or reviewing Go; laying out modules and packages; debugging goroutines, races or leaks with pprof; building HTTP/gRPC/SQL services (chi, gin, connect, sqlc); writing table-driven, fuzz or LLM replay tests; or wiring CI and release images. Not for shell or CI work with no Go source, another language's toolchain, CRD/reconcile semantics (k8s-operator), or a Go toolchain upgrade. 中文：写/审 Go、模块设计、并发与竞态、HTTP/gRPC/SQL 服务、测试与 fuzz、性能与 GC、安全、CI 与发布。"
 license: MIT
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # Go Development
@@ -149,7 +149,7 @@ Not for: shell or YAML editing with no Go source, another language's toolchain, 
 | [references/diagnostics.md](references/diagnostics.md) | **Performance and observability:** pprof CPU/heap/block/mutex (`alloc_space` vs `inuse_space`), allocations/escape analysis, 1.25–1.27 compiler stack allocation and size-specialized malloc, generics GC-shape dictionaries, false sharing/cache lines, `GOMEMLIMIT`/`GOGC`, `sync.Pool`, batching, `strings`/`[]byte`/`slices.SortFunc`, `benchstat`/counters, `go tool trace`, PGO profile recipe, SIMD, compression defaults; `slog`/redaction, OTel traces/metrics, RED/saturation, label cardinality, SLOs/burn-rate alerts, pprof safety, shutdown/flush, synthetic probes. |
 | [references/security.md](references/security.md) | Trust boundaries, input caps, `os.Root` path safety, secrets and rotation, authn/authz (JWT/session, object-level), password hashing, crypto choices, TLS/PQC, CORS/CSRF, SSRF, template/SQL/shell injection, audit surface. |
 | [references/delivery.md](references/delivery.md) | **Build, CI, supply chain, release:** static build/ldflags, distroless image, compatibility matrix, CI gates/actions, smoke/canary/rollback, module graph/proxy/vendor, `govulncheck`, `gosec`, linter config, licences, version cooldowns, SBOM/signing/SLSA provenance, `go:generate`/tool pinning, incident response, version milestones. |
-| [references/testing.md](references/testing.md) | **The strategy spine:** risk→layer decision table, table-driven tests, `-race`/`-shuffle`, fuzz and seed corpus, `synctest`, `goleak`, build-tagged integration, `testcontainers-go`, contract (`pact-go`), third-party API stubs (`httptest`), scheduled drift probes, LLM replay with invariant assertions, benchmarks/`benchstat`, mutation, per-package coverage, CI tiers, smoke and UAT. |
+| [references/testing.md](references/testing.md) | **The strategy spine:** risk→layer decision table, table-driven tests, `-race`/`-shuffle`, fuzz and seed corpus, `synctest`, `goleak`, build-tagged integration, `testcontainers-go`, contract (`pact-go`), third-party API stubs (`httptest`), scheduled drift probes, LLM replay with invariant assertions, benchmarks/`benchstat`, mutation with `mutator`, per-package coverage, CI tiers, smoke and UAT. |
 
 ## Verification Checklist
 

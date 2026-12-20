@@ -505,6 +505,7 @@ test fails. Survivors are assertions you did not write.
 | Tool | Model | Strength | Limit |
 |---|---|---|---|
 | `mutmut` (3.8+) | In-place, function-level mutants; incremental cache | Fast, a browser UI, good default operators | Cannot mutate inside or remove a decorated function — blind to decorators and whole-function deletion |
+| `mutator` (with `crapper`/`dryer`) | Operator and literal mutants in symlink overlays; per-file snapshot in `.metrics/mutate` | One runner across Python, Go, Rust and TypeScript; `--changed` scopes to the diff; reruns are incremental | No statement deletion or return-value mutants; a mutant that hangs or breaks an import counts as killed |
 | `cosmic-ray` | Operator-based, separate execution session; distributed workers | More operators, class/module level | An in-place runner killed by a timeout can leave the mutated source on disk — run it in a disposable checkout |
 | `mutmut` with `process_isolation` | Mutants run in parallel; `forkserver` per worker | A large module finishes in CI time | Adding xdist inside a mutant multiplies processes for one test run; the parallelism belongs to mutmut |
 
@@ -525,6 +526,22 @@ mutmut results                       # survived mutants, with line numbers
 mutmut browse                        # inspect a survivor, retest it, write it to disk
 mutmut tests-for-mutant <name>       # the tests this mutant gets, and why
 ```
+
+`mutator` (installed beside `crapper` and `dryer`) rewrites operators and literals in place and runs the suite once per mutant in a symlink overlay, leaving the working tree untouched:
+
+```bash
+mutator --scan src/pricing/                  # sites per function, no test runs
+mutator --changed                            # only files git reports as added or modified
+mutator src/pricing/ --lines 42,43           # one function's sites
+mutator --changed --test-command "uv run pytest -q -m 'not integration and not e2e and not probe'"
+```
+
+- **Exit codes:** `2` the baseline suite failed and nothing was recorded, `3` at least one mutant survived, `0` every executed mutant died *or nothing ran*.
+- **The baseline runs in the project root** with the project interpreter (`.venv`, else the runner's own): `-m pytest` when the project declares pytest, otherwise `-m unittest discover`. An uninstalled `src/` layout fails it with exit `2` until the command puts `src` on the path — `--test-command "PYTHONPATH=src …"` does.
+- **A kill is a failed test command, not an assertion.** A mutant that raises on import, or that hangs past the timeout (10× the baseline, minimum 2 s), is recorded `killed`; a suite that sleeps or retries its way to green kills mutants by accident.
+- **Uncovered sites never run** and stay out of the score; coverage is coverage.py LCOV unless `--reuse-coverage` reads a report already on disk. A run whose coverage command collected nothing reports every site uncovered and still exits `0`.
+- **What it mutates:** `and`/`or`, arithmetic and comparison swaps, `not` and unary `-` removal, `True`/`False`, `0`/`1`. It never deletes a statement or replaces a return value, so a whole missing branch survives it — that is what `mutmut` adds.
+- **Survivors are the work:** write the test that fails on that mutant and re-run `--lines`, or record it as equivalent. `.metrics/mutate` keeps killed outcomes for unchanged functions, so a rerun costs only survivors plus rewritten functions.
 
 - **Scope, not threshold**: mutate the domain core, money arithmetic, permission checks and parsers.
   A repo-wide 80% target is a slow suite with a lot of equivalent mutants; an 80% score on the pricing

@@ -3,7 +3,7 @@ name: agent-engineering
 description: "Builds or evaluates an LLM agent as a bounded system: context budget, tool schemas the model can act on, subagent slices, and a measured eval pass rate. Use when designing an agent loop, its tools, MCP integration, or its eval suite. Not for prompt copywriting, model training, Kubernetes operators (k8s-operator), or an HTTP contract (api-design). 中文：设计 agent 循环、工具 schema、子 agent、eval 通过率。"
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Agent Engineering
@@ -130,7 +130,7 @@ An eval suite starts from `assets/eval-suite.template.py`; fill the placeholders
 | [references/context.md](references/context.md) | Fitting a task into a window — budget arithmetic, compaction, retrieval, structured tool results, visible truncation. |
 | [references/mcp.md](references/mcp.md) | Building or reviewing an MCP server — cross-language rules first, then the TypeScript, Python or Rust SDK section. |
 | [references/orchestration.md](references/orchestration.md) | Deciding whether to fan out, writing a child's contract, or diagnosing a fan-out that lost the plot. |
-| [references/evals.md](references/evals.md) | Designing an eval suite, choosing assertions, reporting a pass rate, setting a regression threshold. |
+| [references/evals.md](references/evals.md) | Designing an eval suite, choosing assertions, reporting a pass rate, setting a regression threshold, mutation-testing the deterministic guards. |
 | [references/skill-evals.md](references/skill-evals.md) | Evaluating a skill itself — trigger recall, with-skill versus without-skill runs, transcript review, description tuning. |
 | [references/cost.md](references/cost.md) | Accounting tokens per phase, designing cacheable prefixes, tiering models, or attributing a cost spike. |
 | [assets/eval-suite.template.py](assets/eval-suite.template.py) | Starting an eval suite — the task list, assertion functions, runner and results table. |

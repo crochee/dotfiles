@@ -3,7 +3,7 @@ name: python-dev
 description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers, LLM replay or mutation testing; building a FastAPI/Django/SQLAlchemy service or a pydantic boundary; shipping a uv library or container; or diagnosing type, asyncio, data, performance or security problems. Not for other toolchains or HTTP contract design (api-design). 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、SQLAlchemy、uv 打包。"
 license: MIT
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
 compatibility: "Examples require Python 3.15; the rules follow the project's `requires-python`."
 ---
 
@@ -99,7 +99,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 | Injection sinks | `ruff check --select S .`; SQL is bound, sort keys are mapped | `[OWASP]` |
 | Boundary is typed | `rg -n "dict\[str, Any\]" src` — only in an adapter's parse | `[PYD]` |
 | Lock current | `uv sync --locked` exits 0 | `[UV]` |
-| Tests have teeth | `mutmut run "<core>*"` — survivors within budget | `[MUT]` |
+| Tests have teeth | `mutator src/<core>/` — survivors within budget; `mutmut` for statement-level mutants | `[MUT]` |
 | Property layer exists | `rg -l "hypothesis" tests/` covers parsers and money | `[HYP]` |
 | `py.typed` shipped | `unzip -l dist/*.whl \| grep py.typed` | `[PYPA]` |
 
@@ -112,7 +112,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 | [static-analysis-and-types.md](references/static-analysis-and-types.md) | Ruff, the ty/pyright/mypy choice, the adoption ladder and baseline ratchet, suppressions, stubs, `py.typed`. |
 | [async-and-concurrency.md](references/async-and-concurrency.md) | asyncio vs threads vs processes; TaskGroup, timeouts, cancellation, queues, shutdown, free-threading. |
 | [data-and-storage.md](references/data-and-storage.md) | SQLAlchemy 2.1, unit of work, isolation, Alembic expand/contract, pooling, scaling queries, outbox, caching. |
-| [testing.md](references/testing.md) | **The test spine:** risk-to-layer, pytest 9, fixtures, Hypothesis, testcontainers, mutation, coverage, third-party stubs and drift probes, LLM replay with invariant assertions, CI tiers. |
+| [testing.md](references/testing.md) | **The test spine:** risk-to-layer, pytest 9, fixtures, Hypothesis, testcontainers, mutation with `mutator`, coverage, third-party stubs and drift probes, LLM replay with invariant assertions, CI tiers. |
 | [services.md](references/services.md) | FastAPI/Django choice, lifespan, middleware, DI, error mapping, auth, background work, health, workers. |
 | [observability.md](references/observability.md) | Logging, correlation, metrics, OpenTelemetry, SLO burn-rate alerts, error tracking, production profiling. |
 | [performance.md](references/performance.md) | Profiling tools, where Python is slow, batching, memory, startup, the extension ladder, benchmarks, load tests. |
@@ -154,7 +154,7 @@ python3 scripts/check.py
 | `[PYTEST]` | https://docs.pytest.org/en/stable/ |
 | `[HYP]` | https://hypothesis.readthedocs.io/ |
 | `[TC]` | https://testcontainers-python.readthedocs.io/ |
-| `[MUT]` | https://mutmut.readthedocs.io/ |
+| `[MUT]` | mutmut — https://mutmut.readthedocs.io/ · mutator — https://github.com/unclebob/mutator |
 | `[OTEL]` | https://opentelemetry.io/docs/languages/python/ |
 | `[ASYN]` | https://docs.python.org/3/library/asyncio-task.html |
 | `[DTZ]` | https://docs.astral.sh/ruff/rules/#flake8-datetimez-dtz |

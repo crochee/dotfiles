@@ -19,7 +19,7 @@
 - [Async tests](#async-tests)
 - [Property-based tests with proptest](#property-based-tests-with-proptest)
 - [Fuzzing boundaries with cargo-fuzz](#fuzzing-boundaries-with-cargo-fuzz)
-- [Mutation testing with cargo-mutants](#mutation-testing-with-cargo-mutants)
+- [Mutation testing: mutator and cargo-mutants](#mutation-testing-mutator-and-cargo-mutants)
 - [Concurrency model checking with loom](#concurrency-model-checking-with-loom)
 - [Deterministic simulation and fault injection](#deterministic-simulation-and-fault-injection)
 - [Load, stress and soak testing](#load-stress-and-soak-testing)
@@ -36,7 +36,7 @@ The goal is not coverage breadth; it is **the highest confidence per risk for th
 Two rules keep the budget honest:
 
 - **Each risk gets exactly one owning layer.** If a risk is not named in [the decision table](#the-decision-table-risk-to-layer), no test covers it — say so instead of assuming coverage.
-- **Every test claims a failure it can catch.** A test that cannot name the bug it would catch is deleted or rewritten; [mutation testing](#mutation-testing-with-cargo-mutants) audits that claim at scale.
+- **Every test claims a failure it can catch.** A test that cannot name the bug it would catch is deleted or rewritten; [mutation testing](#mutation-testing-mutator-and-cargo-mutants) audits that claim at scale.
 
 ## Layer 0: compiler and static gates
 
@@ -311,15 +311,29 @@ cargo +nightly fuzz run parse_target -- -max_total_time=300
 - Run targets under Miri or ASan periodically to catch UB that does not panic.
 - [`bolero`](https://github.com/camshaft/bolero) unifies proptest/arbitrary/libFuzzer backends — reach for it only when you need more than one backend.
 
-## Mutation testing with cargo-mutants
+## Mutation testing: mutator and cargo-mutants
 
-Coverage proves code *ran*, not that a test would *fail* if behaviour broke. [`cargo-mutants`](https://mutants.rs/) flips conditions, returns defaults, and deletes statements, then reruns the suite:
+Coverage proves code *ran*, not that a test would *fail* if behaviour broke. Two runners, different mutant sets.
+
+`mutator` (installed beside `crapper` and `dryer`) rewrites operators and literals in place and runs the suite once per mutant in a symlink overlay, leaving the working tree untouched:
+
+```bash
+mutator --scan crates/pricing/src/         # sites per function, no test runs
+mutator --changed                          # only files git reports as added or modified
+mutator crates/pricing/src/ --lines 42,43  # one function's sites
+mutator --changed --test-command "cargo nextest run -p pricing"
+```
+
+- **Exit codes:** `2` the baseline suite failed and nothing was recorded, `3` at least one mutant survived, `0` every executed mutant died *or nothing ran*.
+- **Rust kills by compile error.** The default command is `cargo test` at the nearest `Cargo.toml`, and a mutant that does not type-check — `+` → `-` on a `String`, `==` → `!=` on a non-`bool` — fails the build and is recorded `killed`; so does one that hangs past the timeout (10× the baseline, minimum 2 s). A 100% score proves less here than in a dynamic language: read the assertions, not the percentage.
+- **Uncovered sites never run** and stay out of the score; coverage comes from `cargo llvm-cov` or `cargo tarpaulin` unless `--reuse-coverage` reads a report already on disk. A run whose coverage command collected nothing reports every site uncovered and still exits `0`.
+- **What it mutates:** arithmetic, comparison, equality and logical operators, `!` and unary `-` removal, `true`/`false`, `0`/`1`. It never deletes a statement or returns a default — that is [`cargo-mutants`](https://mutants.rs/)' job:
 
 ```bash
 cargo mutants --in-diff git.diff --test-tool nextest
 ```
 
-Treat survivors as a to-do list, not a score: a survivor on a real branch is a missing assertion; a survivor in generated code or an unreachable defensive arm is a documented exclusion. Run `--in-diff` on PRs for critical crates and a full report weekly; never gate a PR on a global mutation percentage.
+Treat survivors as a to-do list, not a score: a survivor on a real branch is a missing assertion; a survivor in generated code or an unreachable defensive arm is a documented exclusion. Run a scoped `mutator` pass on the crate a risky change touched and a full report weekly; never gate a PR on a global mutation percentage.
 
 ## Concurrency model checking with loom
 

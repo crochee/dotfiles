@@ -92,6 +92,12 @@ Group failures before fixing. The groups have different fixes.
 | Many tasks, varied assertions | The context budget or the model tier | Compaction losing state, or a step rated below its difficulty |
 | Passes but produces bad work | The assertion set | Assertions test presence, not correctness — add the fabrication checks |
 
+## Mutation-testing the deterministic parts
+
+Caps, stop results, pagination fields and schema validation are ordinary code with ordinary unit tests: point `mutator` at them — `mutator --changed --test-command "<your unit command>"`. It rewrites operators and literals in place and runs the suite once per mutant in a symlink overlay; exit `2` means the baseline failed and nothing was recorded, `3` means a mutant survived, and a mutant that hangs or fails to build counts as killed. `.metrics/mutate` keeps killed outcomes for unchanged functions, so a rerun costs only survivors plus rewritten functions.
+
+Never point `--test-command` at a sampled eval run. A mutant's fate would be a coin flip, an unstable baseline exits `2` before any mutant runs, and one model run per site bills per mutant. The eval suite measures the model; mutation measures the guards around it.
+
 ## Working with the template
 
 `assets/eval-suite.template.py` holds the shape: a task list, one assertion function per task, a runner that records pass rate, tokens and duration, and a `main` that prints the results table. Fill the placeholders, keep the runner's output schema stable across iterations, and write `evals/report.md` from the JSON it emits rather than by hand.

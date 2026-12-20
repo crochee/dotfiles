@@ -15,6 +15,7 @@
 - [LLM APIs: non-deterministic output](#llm-apis-non-deterministic-output)
 - [Accessibility tests](#accessibility-tests)
 - [Type tests](#type-tests)
+- [Mutation: do the assertions have teeth](#mutation-do-the-assertions-have-teeth)
 - [Micro-frontend boundaries](#micro-frontend-boundaries)
 - [What not to test](#what-not-to-test)
 - [CI tiers and path triggers](#ci-tiers-and-path-triggers)
@@ -48,6 +49,7 @@ A test on the wrong layer is worse than none: it is green while the real composi
 | Contrast, focus, announcements, keyboard | Accessibility | axe + keyboard walk | Machine-checkable subset + human path |
 | Public type contract narrowed | Type test | `tsd` / `expectTypeOf` | Compilation succeeds either way |
 | Remote fails to load in the host shell | Cross-boundary E2E | Playwright against the host | Each remote's tests pass in isolation |
+| An assertion that cannot fail | Mutation | `mutator` over the pure-logic slice | Coverage says the line ran; only a mutant says the assertion would notice |
 
 ## Layer 0: types and lint
 
@@ -328,6 +330,24 @@ const bad: ButtonProps = { size: 'huge' }
 
 Use it for a component library or a package another team imports. Inside one app, `tsc` plus a reviewed `index.ts` is enough.
 
+## Mutation: do the assertions have teeth
+
+Coverage says a line ran. Only a mutant says the assertion would notice if it were wrong. `mutator` (installed beside `crapper` and `dryer`) rewrites operators and literals in `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` in place and runs the suite once per mutant in a symlink overlay, leaving the working tree untouched:
+
+```bash
+mutator --scan src/lib/                  # sites per function, no test runs
+mutator --changed                        # only files git reports as added or modified
+mutator src/lib/money.ts --lines 12,13   # one function's sites
+mutator --changed --test-command "npx vitest run --project=unit"
+```
+
+- **Keep mutants on the unit project.** The default command is `npm test` at the nearest `package.json`, and a browser-mode integration suite per mutant is minutes per site. Mutate the pure-logic slice — formatters, reducers, parsers, guards — where a unit test is the owning layer.
+- **Exit codes:** `2` the baseline suite failed and nothing was recorded, `3` at least one mutant survived, `0` every executed mutant died *or nothing ran*.
+- **A kill is a failed test command, not an assertion:** a mutant that breaks the build or an import, or that hangs past the timeout (10× the baseline, minimum 2 s), is recorded `killed`. Under `strict`, a type error inside the project's test command kills mutants no assertion would have caught.
+- **Uncovered sites never run** and stay out of the score; coverage comes from `npm run coverage`, Vitest or c8 unless `--reuse-coverage` reads a report already on disk. A run whose coverage command collected nothing reports every site uncovered and still exits `0`.
+- **What it mutates:** `??` → `||`, `?.` removal, `===`/`!==`, `&&`/`||`, arithmetic and comparison swaps, `!` removal, `true`/`false`, `0`/`1`. Literals inside type positions are never mutated, and it never deletes a statement — a missing branch survives it.
+- **Survivors are the work:** write the test that fails on that mutant and re-run `--lines`, or record it as equivalent. `.metrics/mutate` keeps killed outcomes for unchanged functions, so a rerun costs only survivors plus rewritten functions.
+
 ## Micro-frontend boundaries
 
 Module Federation moves failure to the seams: a remote's entry moves, an event payload changes, its CSS leaks into the host. Each remote's own suite is green while the host is broken.
@@ -379,3 +399,5 @@ Frontend E2E is intrinsically timing-sensitive; the answer is isolation, not ret
 | `playwright show-trace trace.zip` | debug a failed run |
 | `npx @axe-core/cli http://127.0.0.1:3000` | surface scan without a test harness |
 | `tsd` | type-contract assertions |
+| `mutator --scan src/lib/` | list mutation sites per function, no test runs |
+| `mutator --changed --test-command "npx vitest run --project=unit"` | mutate the diff, run the unit project per mutant |
