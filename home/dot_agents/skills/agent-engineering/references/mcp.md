@@ -4,8 +4,18 @@
 
 An MCP server is a tool surface for a model, not a mirror of an HTTP API. The model chooses from names and descriptions, fills a schema it can only read, and recovers from whatever the error says. Design for those three readers.
 
+## Protocol revision 2026-07-28 (current)
+
+The 2026-07-28 revision made MCP **stateless** and changed the wire contract. The official SDK v2/v3 lines implement it; check the lockfile and the spec changelog before copying a v1-era pattern.
+
+- **No handshake, no sessions.** `initialize`/`notifications/initialized`, protocol-level sessions, and `Mcp-Session-Id` are gone. Every request carries its protocol version and client capabilities in `_meta` (`io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientCapabilities`); servers must implement `server/discover` and return `UnsupportedProtocolVersionError` on mismatch. List endpoints cannot vary per connection — cross-call state uses explicit server-minted handles passed as tool arguments.
+- **Multi Round-Trip Requests (MRTR) replace server-initiated requests.** A server returns `resultType: "input_required"` with `inputRequests`; the client retries the original request with `inputResponses`. Every result carries a required `resultType` (`"complete"` or `"input_required"`); clients treat a missing field from an older server as `"complete"`. Roots, Sampling, and protocol Logging are deprecated — log to stderr/OTel and, if you emit MCP log notifications, set `io.modelcontextprotocol/logLevel` per request in `_meta`.
+- **Streams and caching:** `subscriptions/listen` (one long-lived POST-response stream) replaces HTTP GET and `resources/subscribe`; SSE resumability/redelivery was removed, so a broken stream loses the in-flight request and the client re-issues it with a new request id. List/read results implement `CacheableResult` with `ttlMs` and `cacheScope`; return `tools/list` deterministically for client and prompt-cache efficiency. Streamable HTTP POSTs require `Mcp-Method` and `Mcp-Name` headers (custom headers via `x-mcp-header`).
+- **Extensions and auth:** capabilities carry an `extensions` field; Tasks moved to the official `io.modelcontextprotocol/tasks` extension (`tasks/get`, `tasks/update`; no `tasks/result`/`tasks/list`, and handles may be unsolicited). Validate `iss` on authorization responses (RFC 9207), send `application_type` in dynamic client registration (DCR is deprecated in favour of Client ID Metadata Documents), and key persisted client credentials by issuer.
+
 ## Contents
 
+- [Protocol revision 2026-07-28 (current)](#protocol-revision-2026-07-28-current)
 - [The rules that hold in every language](#the-rules-that-hold-in-every-language)
   - [Naming and scope](#naming-and-scope)
   - [Tool descriptions](#tool-descriptions)
@@ -106,7 +116,7 @@ Do not model an action as a resource, and do not expose one tool per file in a c
 ### Transport and auth
 
 - **stdio** for local servers launched by the client. Never write logs to stdout — stdout is the protocol stream; log to stderr.
-- **Streamable HTTP** for remote or multi-client servers. Prefer a stateless handler so instances scale horizontally; a session held in process memory breaks on the second replica.
+- **Streamable HTTP** for remote or multi-client servers. The 2026-07-28 protocol is stateless: no handshake or session id, so instances scale horizontally. Still return a fresh server per request and keep cross-call state in explicit server-minted handles passed as tool arguments, never in process memory keyed by a connection.
 - Tokens come from the environment or the request's auth context, never from source. Validate on every request, not only at startup.
 - A local HTTP server binds `127.0.0.1` and validates `Origin`; binding `0.0.0.0` exposes an unauthenticated tool surface to the network.
 - Cap request body size, time out upstream calls, and propagate cancellation from the client to the upstream request.
@@ -126,7 +136,7 @@ Record the command and its output in the repository; a smoke test nobody runs is
 
 ## TypeScript
 
-Current stable is the **v2** package `@modelcontextprotocol/server`. The v1 package `@modelcontextprotocol/sdk` still appears in most training data and in older repositories; check `package.json` before importing anything.
+Current stable is the **v2** package `@modelcontextprotocol/server` (v2.6.x as of Dec 2026, implementing the 2026-07-28 spec). The v1 package `@modelcontextprotocol/sdk` still appears in most training data and in older repositories; check `package.json` before importing anything.
 
 | Concern | v2 |
 |---|---|
@@ -180,7 +190,7 @@ serveStdio(createServer);
 
 Rules that are easy to get wrong in TypeScript:
 
-- **Return a fresh server per request.** `createMcpHandler(createServer)` calls the factory per HTTP request. A module-scope `McpServer` shared across requests passes sequential tests and fails under concurrency with an opaque internal error.
+- **Return a fresh server per request.** `createMcpHandler(createServer)` calls the factory per HTTP request and serves the per-request 2026-07-28 model; set the handler's `legacy` option deliberately when old clients must connect (see the SDK migration guide). A module-scope `McpServer` shared across requests passes sequential tests and fails under concurrency with an opaque internal error.
 - **Throw to signal a tool error.** The SDK converts a thrown error into an `isError` result carrying its message; return `{ isError: true, content: [...] }` when you want a custom message without an exception.
 - **`structuredContent` must match `outputSchema`** wherever the schema is declared. Build it by parsing the upstream payload through the schema, not by hand-assembling an object.
 - **Cap responses by item count.** Shrinking the array keeps `next` pointing at the first omitted row; cutting the text leaves a half-record and a cursor that skips it.
@@ -188,17 +198,16 @@ Rules that are easy to get wrong in TypeScript:
 
 ## Python
 
-The SDK ships FastMCP, which derives the schema from type hints and Pydantic models.
+SDK v2 (`mcp>=2`, stable since 2026-07-28) renamed the high-level server `FastMCP` to `MCPServer` and moved it to `mcp.server`; it derives the schema from type hints and Pydantic models.
 
 ```python
 from enum import Enum
-from typing import Optional
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
 from pydantic import BaseModel, ConfigDict, Field
 
-mcp = FastMCP("example_mcp")
+mcp = MCPServer("example_mcp")
 _client = httpx.AsyncClient(base_url="https://api.example.com/v1", timeout=30.0)
 
 
@@ -212,7 +221,7 @@ class SearchInput(BaseModel):
 
     query: str = Field(..., min_length=2, max_length=200, description="Name or email text to match")
     limit: int = Field(20, ge=1, le=100, description="Maximum rows to return")
-    cursor: Optional[str] = Field(None, description="Opaque cursor from a previous page")
+    cursor: str | None = Field(None, description="Opaque cursor from a previous page")
 
 
 @mcp.tool(
@@ -236,6 +245,8 @@ if __name__ == "__main__":
 
 Rules for the Python path:
 
+- **v1 to v2:** `FastMCP` and its `mcp.server.fastmcp` import path are gone in v2 (`from mcp.server import MCPServer`); wire types moved to `mcp-types` with snake_case fields; `ctx.fastmcp` became `ctx.mcp_server`. Code pinned to v1 stays on `mcp>=1.28,<2`.
+- **User input and tests:** `Resolve(fn)` on a tool parameter fills it from your function and bridges legacy elicitation and 2026-07-28 MRTR from one tool body; `ctx.elicit()` remains for legacy clients. For tests, `Client(mcp)` drives the server object in memory without a transport.
 - The docstring's first paragraph is the tool description; the Pydantic `Field(description=...)` text is the per-field description. Both are read by the model, so write them for the model, not for Sphinx.
 - `extra="forbid"` turns a typo into a validation error the model can read instead of a silent default.
 - Every tool is `async`; create one `httpx.AsyncClient` at module scope instead of one per call, so connections are pooled and the server does not leak sockets.
@@ -246,7 +257,7 @@ Rules for the Python path:
 
 ## Rust
 
-`rmcp` is the official SDK and follows the MCP specification closely. Its macro surface has changed across major versions, so read `Cargo.lock` and the crate's own examples before copying any snippet, including this one.
+`rmcp` is the official SDK and follows the MCP specification closely (3.13.x current; 3.0 on 2026-07-28 added support for the stateless revision). Its macro surface has changed across major versions, so read `Cargo.lock` and the crate's own examples before copying any snippet, including this one.
 
 ```rust
 use rmcp::{
@@ -321,3 +332,11 @@ async fn main() -> anyhow::Result<()> {
 - [ ] Logs go to stderr; stdout carries only the protocol.
 - [ ] The smoke harness passes: list, valid call, invalid call, pagination, concurrency, bad token.
 - [ ] The SDK version in the lockfile matches the idioms in the code.
+- [ ] For the 2026-07-28 protocol: no `initialize`/session state, `server/discover` implemented, `resultType`/MRTR handled, `ttlMs`/`cacheScope` on list results, and `subscriptions/listen` used instead of HTTP GET/subscribe.
+
+## Sources
+
+| Tag | Source |
+|---|---|
+| `[MCP]` | MCP specification 2026-07-28 changelog — https://modelcontextprotocol.io/specification/2026-07-28/changelog |
+| `[MCPSDK]` | TypeScript SDK v2 migration & 2026-07-28 support — https://ts.sdk.modelcontextprotocol.io/v2/migration/support-2026-07-28.html ; Python SDK v2 what's new — https://py.sdk.modelcontextprotocol.io/whats-new/ ; RMCP releases — https://github.com/modelcontextprotocol/rust-sdk/releases |

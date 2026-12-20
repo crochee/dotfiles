@@ -165,6 +165,15 @@ ty check --fix                    # apply the safe fixes
 - The baseline is the ratchet in its cleanest form (`ty check --update-baseline`); it is in preview, so
   pin ty and regenerate it deliberately when the format changes.
 
+**uv + ty integration (experimental, ty 1.4+ with uv 0.13.2+).** ty 1.0 shipped stable on
+2026-12-01; ty 1.4 added a preview integration with uv. `uv check` prepares the project environment
+and runs ty in one command, using the ty version recorded in `uv.lock`; in a workspace use
+`uv check --package <name>` or `uv check --all-packages`, and for standalone PEP 723 scripts use
+`uv check --script example.py`. Editors opt in with `ty.experimental.useUv` (or `TY_UV=scripts ty
+check`). ty 1.4.0 requires uv ≥ 0.13.2 when the integration is enabled. Keep `uv run ty check` as the
+stable blocking CI command until the team deliberately adopts the preview; `uv check` is useful when
+you want one lock-pinned command for environment + type check.
+
 ## pyright
 
 ```toml

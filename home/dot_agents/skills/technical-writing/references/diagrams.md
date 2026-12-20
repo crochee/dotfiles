@@ -143,10 +143,10 @@ diagram often shows nothing at all — sometimes not even an error. Render every
 diagram and look at the output.
 
 ```console
-npx -y @mermaid-js/mermaid-cli@11 -i docs/diagrams/flow.mmd -o /tmp/flow.svg
+npx -y @mermaid-js/mermaid-cli@12 -i docs/diagrams/flow.mmd -o /tmp/flow.svg
 ```
 
-Pin the major version: syntax support changes between releases, and an unpinned `npx` turns a renderer release into a failure unrelated to the document.
+Pin the major version: syntax support changes between releases, and an unpinned `npx` turns a renderer release into a failure unrelated to the document. As of Dec 2026 mermaid-cli 12.2.x is current and Mermaid 13.0.0 (2026-12-16) shipped a modular DOM-free core; re-render every diagram when moving the CLI or Mermaid major.
 
 The CLI exits non-zero on a parse error and prints the failing line, which is usually the
 line above the real cause. Three follow-ups:
@@ -154,7 +154,7 @@ line above the real cause. Three follow-ups:
 ```console
 test -s /tmp/flow.svg && echo rendered             # non-empty output
 grep -o 'Rate limiter (per tenant)' /tmp/flow.svg  # the label survived
-npx -y @mermaid-js/mermaid-cli@11 -i docs/diagrams/flow.mmd -o /tmp/flow.png -s 2
+npx -y @mermaid-js/mermaid-cli@12 -i docs/diagrams/flow.mmd -o /tmp/flow.png -s 2
 ```
 
 `-s` multiplies the pixels, which is the knob that makes a label legible. `-w` and `-H` set the
@@ -170,7 +170,7 @@ When a diagram lives in a fenced `mermaid` block inside a Markdown page, point t
 page — it renders every block and fails on the first broken one:
 
 ```console
-npx -y @mermaid-js/mermaid-cli@11 -i docs/guide.md -o /tmp/guide.md -a /tmp/artefacts
+npx -y @mermaid-js/mermaid-cli@12 -i docs/guide.md -o /tmp/guide.md -a /tmp/artefacts
 ```
 
 The `-o` argument must end in `.md`, `.svg`, `.png` or `.pdf`, and the rendered charts land in

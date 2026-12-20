@@ -83,6 +83,8 @@ The consequences section is a prediction of the system after the decision, not a
 
 Consequences are not neutral observations. If nothing gets harder, the decision was either trivial or not yet understood.
 
+**Template formats.** This skill's template uses the seven-section Nygard-style record. If the repository has no convention and you want a richer Markdown format, MADR 4.0.0 (adr.github.io/madr) is the maintained alternative: decision drivers, context/problem statement, considered options with pros and cons, decision outcome with confirmation, and consequences. Map its fields onto the seven sections above and do not run two templates in one `docs/adr/` directory.
+
 ## Numbering and file layout
 
 ```text

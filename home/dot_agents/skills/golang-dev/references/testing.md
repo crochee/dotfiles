@@ -114,7 +114,7 @@ func TestParsePort(t *testing.T) {
 
 `t.Parallel` inside the subtest is what makes the race detector useful: parallel cases interleave, so a shared fixture that should not be shared shows up. Do not combine `t.Parallel` with `t.Setenv` or `t.Chdir` — they panic, because the environment is process-wide.
 
-`cmp.Diff` beats `reflect.DeepEqual`: the failure names the field. `t.TempDir` gives scratch space removed with the test; `t.Cleanup` runs LIFO.
+`cmp.Diff` beats `reflect.DeepEqual`: the failure names the field. `t.TempDir` gives scratch space removed with the test; `t.Cleanup` runs LIFO. `t.ArtifactDir()` (1.26) returns a directory for failure artifacts: with `go test -artifacts` it lives under `-outputdir` and the test log prints its path, otherwise it is cleaned up with the test.
 
 **Examples are tests too.** A function named `ExampleFoo` with an `// Output:` comment runs under `go test`, fails when the printed output drifts, and shows up in `go doc -ex`. Unordered output uses `// Unordered output:`. It is the cheapest place to pin a CLI's or a formatter's contract.
 
@@ -140,6 +140,9 @@ func TestRetryDeadline(t *testing.T) {
 ```
 
 The `*testing.T` passed to `synctest.Test` must not call `T.Run`, `T.Parallel`, or `T.Deadline`; avoid network and external processes inside the bubble. cgo packages and `-race` work under Go 1.27 (test packages importing C directly remain unsupported by `go test`). Keep the `//go:build go1.25` tag so older toolchains skip the file.
+
+- **Go 1.27 helpers:** `synctest.Sleep(d)` is `time.Sleep(d)` followed by `synctest.Wait()` — use it when the test and the system under test would otherwise sleep for the same duration. `httptest.NewTestServer(t, handler)` gives an in-memory network so an HTTP handler can run inside the bubble without a real listener.
+- **Deterministic crypto (1.26):** crypto keygen and signing APIs now ignore caller-supplied `rand` arguments; use `testing/cryptotest.SetGlobalRandom(t, seed)` (not parallel-safe) to fix the process-wide crypto random stream. Also assert error types, not error strings, for `encoding/json` on 1.27 — v1 runs on the v2 engine and error text may differ.
 
 **`goleak`** turns one leaked goroutine into a failing test binary. Run it from `TestMain` for packages that start goroutines:
 
@@ -232,6 +235,7 @@ When a broker is too much machinery, pick exactly one schema mechanism per bound
 - **Protobuf** — `buf breaking --against '.git#branch=main'` is a contract test for gRPC.
 - **OpenAPI** — `oasdiff breaking` fails on a removed field, a narrowed type, or a new required property.
 - **Round-trip property** — `decode(encode(x)) == x` catches codec drift but proves nothing about other implementations; it never replaces a contract test.
+- **Compressed output changed in 1.27:** `compress/flate` default levels 1–6 use the faster encoder (measured 3–12× faster, up to ~13% larger output). Never pin compressed bytes in a golden file or hash them into cache keys — compare decompressed content, and pick `gzip.BestCompression` only when size matters more than CPU.
 
 ## External APIs you cannot run
 
@@ -319,7 +323,7 @@ func (f *fakeStore) Get(_ context.Context, id string) (Item, error) {
 
 ## Benchmarks and performance tests
 
-`b.Loop()` (1.24+) replaces the `for i := 0; i < b.N; i++` idiom: it resets the timer on first entry so setup is excluded, and it keeps the loop's results alive so the compiler cannot elide the work.
+`b.Loop()` (1.24+) replaces the `for i := 0; i < b.N; i++` idiom: it resets the timer on first entry so setup is excluded, and it keeps the loop's results alive so the compiler cannot elide the work. Go 1.26 removed the inlining barrier `B.Loop` used to impose on the loop body, so converted benchmarks are safe to trust.
 
 ```go
 func BenchmarkEncode(b *testing.B) {

@@ -58,7 +58,7 @@ There are two current ways to expose traffic:
 **Default: cloud-provider-kind.** kind's own guide uses it for `Ingress`, `Gateway`, and `Service type=LoadBalancer`; no third-party controller is required.
 
 ```bash
-go install sigs.k8s.io/cloud-provider-kind@v0.9.0   # or a newer pinned release
+go install sigs.k8s.io/cloud-provider-kind@v0.12.0  # or a newer pinned release
 cloud-provider-kind                                 # keep it running in its own terminal
 kubectl label node dev-control-plane \
   node.kubernetes.io/exclude-from-external-load-balancers-

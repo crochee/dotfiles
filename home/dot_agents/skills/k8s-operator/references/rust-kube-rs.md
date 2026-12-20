@@ -13,7 +13,9 @@ kube-rs is a library, not a manager: there is no scaffold, no `main.go` to edit,
 |`schemars` |`JsonSchema` derive that produces the CRD's structural schema |
 |`serde`, `tokio`, `thiserror`, `tracing` |the rest |
 
-Two version constraints bite: exactly one `k8s-openapi` feature may be enabled, and `kube`'s minor decides the runtime API shape (`Controller::new` takes `ListParams` before roughly 0.90 and `watcher::Config` after). Read `Cargo.lock`, not the docs site.
+Two version constraints bite: exactly one `k8s-openapi` feature may be enabled, and `kube`'s minor decides the runtime API shape (`Controller::new` takes `watcher::Config` in kube 5.x; pre-0.90 used `ListParams`). Read `Cargo.lock`, not the docs site.
+
+**Version baseline (Dec 2026):** kube-rs 5.3.x with `k8s-openapi` 0.29 (`v1_37` feature); kube 5.0 moved to tower-http 0.7, serde-saphyr 2, syn 3, base64 0.23, pem 4 and added `Api::dynamic`/`Api::constrain` helpers. A Kubernetes 1.38 `k8s-openapi` feature will arrive in a later release — check before pinning. The watcher's `InitialListStrategy::StreamingList` exists but is not yet the default in 5.x.
 
 ## The custom resource
 

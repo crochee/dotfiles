@@ -34,7 +34,7 @@ crapper / dryer / mutator）由本仓的 `home/.chezmoiscripts/run_after_40-inst
 
 本机无第三方插件技能（`omp plugin list` 为空）；全局调用约定在 `~/.agents/AGENTS.md`。
 
-## 2. 当前台账（2026-12-01）
+## 2. 当前台账（2026-12-20）
 
 升级/装卸后同步改本节数量。
 
@@ -43,16 +43,16 @@ crapper / dryer / mutator）由本仓的 `home/.chezmoiscripts/run_after_40-inst
 | 自建 | 15 个 | 见 `home/dot_agents/skills/`，由 chezmoi 部署；含 `deep-research` |
 | mattpocock | 27 个 | 上游 promoted：engineering 20 + productivity 7，见下表 |
 | ub-mode | 1 个 | 上游 `unclebob/ub-mode`（MIT），同样用 `npx skills` 装；见 §3.4 |
-| ponytail | 6 个 | 上游 `DietrichGebert/ponytail`（MIT），全 AUTO；见 §3.5 |
+| ponytail | 7 个 | 上游 `DietrichGebert/ponytail`（MIT）；6 个 AUTO + 1 个 user-invoked（`ponytail-task-to-pr`，v5.4.0 新增）；见 §3.5 |
 | omp 插件 | 0 个 | `omp plugin list` 为空 |
 
-实际加载 49 个 = `~/.agents/skills/` 49 个目录（自建 15 + mattpocock 27 + ub-mode 1 + ponytail 6），omp 插件 0 个。
+实际加载 50 个 = `~/.agents/skills/` 50 个目录（自建 15 + mattpocock 27 + ub-mode 1 + ponytail 7），omp 插件 0 个。
 
-进系统提示的是 33 个（自建 15 + 上游 AUTO 11 + ub-mode 1 + ponytail 6），另外 16 个上游技能**不在**系统提示里：
+进系统提示的是 33 个（自建 15 + 上游 AUTO 11 + ub-mode 1 + ponytail 6），另外 17 个上游技能**不在**系统提示里：
 上游在 SKILL.md frontmatter 标了 `disable-model-invocation: true`，omp 据此把它们排除在
 技能清单之外（实测：新会话里问「系统提示的 <skills> 块有哪些」，只回得出 33 个；
-另外 16 个仍能用 `read skill://<name>` / `/skill:<name>` 取到）。
-所以上游的 AUTO / user-invoked 划分**在本机是生效的**：那 16 个不抢自动触发位。
+另外 17 个仍能用 `read skill://<name>` / `/skill:<name>` 取到）。
+所以上游的 AUTO / user-invoked 划分**在本机是生效的**：那 17 个不抢自动触发位。
 它们的模型侧发现路径是 `~/.agents/AGENTS.md` §2 的名字列表——那份清单是每个会话都加载的
 user 级 context 文件，也是自建技能 `Not for` 段与上游技能分工的落点。
 
@@ -156,7 +156,7 @@ npx skills@latest add mattpocock/skills -g -y -a pi \
 ```
 
 装完必须确认 `~/.claude/skills` 不存在（有就 `rm -rf`，真身仍在 `~/.agents/skills/`），
-并核对 `ls ~/.agents/skills | wc -l` 为 40。
+并核对完整安装后的 `ls ~/.agents/skills | wc -l` 为 50。
 
 ### 3.3 deep-research
 
@@ -227,17 +227,18 @@ uv tool list                                  # 期望：crapper / dryer / mutat
 
 ### 3.5 ponytail
 
-**上游技能**，6 个全 AUTO（无 `disable-model-invocation`），装法同 §3.2 的规矩。上游自带
+**上游技能**，当前 7 个：6 个 AUTO，`ponytail-task-to-pr` 标 `disable-model-invocation: true`
+（user-invoked，v5.4.0 新增，需 `gh` CLI 且只由用户点名触发），装法同 §3.2 的规矩。上游自带
 十几种宿主的 adapter（`.cursor/`、`.windsurf/` 等），omp 用不到它们，`npx skills` 只取
 `skills/<name>/SKILL.md`，其余不落地：
 
 ```bash
 npx skills@latest add DietrichGebert/ponytail -g -y -a pi \
-  -s ponytail -s ponytail-audit -s ponytail-debt -s ponytail-gain -s ponytail-help -s ponytail-review
+  -s ponytail -s ponytail-audit -s ponytail-debt -s ponytail-gain -s ponytail-help -s ponytail-review -s ponytail-task-to-pr
 ```
 
-它没有伴生工具链，装完即用；与 ub-mode 的分工（Ponytail 管「做多少」、ub-mode 管「做得
-对不对」）写在 `~/.agents/AGENTS.md` §3 的阶段路由里。
+它没有随附的可执行工具（`ponytail-task-to-pr` 另需已登录的 `gh` CLI）；与 ub-mode 的分工
+（Ponytail 管「做多少」、ub-mode 管「做得对不对」）写在 `~/.agents/AGENTS.md` §3 的阶段路由里。
 
 ## 4. 更新
 
@@ -285,18 +286,18 @@ npx skills@latest update -g ub-mode
 
 ### 4.5 ponytail
 
-只点名更新 6 个名字（名单同 §3.5），别裸 `update -g`：
+只点名更新 7 个名字（名单同 §3.5），别裸 `update -g`：
 
 ```bash
-npx skills@latest update -g ponytail ponytail-audit ponytail-debt ponytail-gain ponytail-help ponytail-review
+npx skills@latest update -g ponytail ponytail-audit ponytail-debt ponytail-gain ponytail-help ponytail-review ponytail-task-to-pr
 ```
 
 ### 4.6 更新后验收
 
 ```bash
-npx skills@latest ls -g                    # 期望：mattpocock 组 27 行、General 组 22 行
-ls ~/.agents/skills | wc -l                # 期望：49
-omp skills list | wc -l                    # 期望：49
+npx skills@latest ls -g                    # 期望：mattpocock 组 27 行、General 组 23 行
+ls ~/.agents/skills | wc -l                # 期望：50
+omp skills list | wc -l                    # 期望：50
 omp plugin list                            # 期望：空（本机不再有插件技能）
 
 omp read skill://to-spec | head -1         # 期望：[Skill file: …/.agents/skills/to-spec/SKILL.md]
@@ -306,19 +307,20 @@ omp read skill://grill-with-docs | head -1  # user-invoked 也能解析
 omp read skill://deep-research | head -1    # 期望指向 ~/.agents/skills/deep-research
 omp read skill://ub-mode | head -1         # 期望指向 ~/.agents/skills/ub-mode
 omp read skill://ponytail | head -1        # 期望指向 ~/.agents/skills/ponytail
+omp read skill://ponytail-task-to-pr | head -1  # 期望指向 ~/.agents/skills/ponytail-task-to-pr
 
 ls ~/.agents/skills/deep-research/         # 期望：SKILL.md agents evals references scripts tests
 ```
 
-进系统提示的技能数（user-invoked 的 16 个不在其中）：
+进系统提示的技能数（user-invoked 的 17 个不在其中）：
 
 ```bash
 cd /tmp && omp -p --mode=text --no-session --cwd /tmp \
   "List every skill name that appears in the <skills> block of your system prompt, one per line." \
-  | grep -cx 'ponytail-review'   # 期望：1。模型偶发漏列，逐名校验比计数可靠；应为 33 = 49-16
+  | grep -cx 'ponytail-review'   # 期望：1。模型偶发漏列，逐名校验比计数可靠；应为 33 = 50-17
 ```
 
-上游技能的 lock 记录（`.skill-lock.json` 里应正好 27 条 mattpocock + 1 条 ub-mode + 6 条 ponytail）：
+上游技能的 lock 记录（`.skill-lock.json` 里应正好 27 条 mattpocock + 1 条 ub-mode + 7 条 ponytail）：
 
 ```bash
 jq -r '.skills | keys[]' ~/.local/state/skills/.skill-lock.json | sort
@@ -401,8 +403,8 @@ npx skills@latest remove -g to-spec tdd research
 # 上游 ub-mode：同上
 npx skills@latest remove -g ub-mode
 
-# 上游 ponytail：同上（6 个名字一起删）
-npx skills@latest remove -g ponytail ponytail-audit ponytail-debt ponytail-gain ponytail-help ponytail-review
+# 上游 ponytail：同上（7 个名字一起删）
+npx skills@latest remove -g ponytail ponytail-audit ponytail-debt ponytail-gain ponytail-help ponytail-review ponytail-task-to-pr
 
 # ub-mode 的三个闸门：删 uv tool（脚本还在，下次 apply 会装回来）
 uv tool uninstall crapper dryer mutator

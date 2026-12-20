@@ -100,6 +100,7 @@ attention measure interest, not correctness.
 "[paper title]" github code data
 "[paper title]" replication
 "[paper title]" limitations
+"[paper title]" retraction OR correction OR "expression of concern"
 "[key method]" survey
 "[key method]" "negative result" OR critique
 "[dataset]" "data leakage" OR contamination
@@ -107,13 +108,13 @@ attention measure interest, not correctness.
 ```
 
 Extract from each paper: the title, the authors, the venue, the year, and whether it is a preprint
-or peer-reviewed; the task, the datasets, the benchmarks, the baselines, the metrics, and the
-setup; the method and its assumptions; the limitations and failure modes the authors state; the
-availability of code, data, prompts, and the model; the citations to the foundations and to newer
-follow-ups; and any replication attempt, benchmark critique, contamination concern, or negative
-result.
+or peer-reviewed; its DOI, retraction/correction/expression-of-concern status from Crossref or PubMed;
+the task, the datasets, the benchmarks, the baselines, the metrics, and the setup; the method and
+its assumptions; the limitations and failure modes the authors state; the availability of code,
+data, prompts, and the model; the citations to the foundations and to newer follow-ups; and any
+replication attempt, benchmark critique, contamination concern, or negative result.
 
-The arXiv and Semantic Scholar recipes live in the academic-sources reference.
+The arXiv, Semantic Scholar, Crossref, PubMed and OpenAlex recipes live in the academic-sources reference.
 
 ## Official documentation and standards
 

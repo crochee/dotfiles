@@ -146,11 +146,17 @@ flowchart LR
 |---|---|
 | **1.24** | `os.Root`, `weak`, `testing.B.Loop`, `t.Context()`, `runtime.AddCleanup`, `crypto/mlkem`, FIPS 140-3 mode |
 | **1.25** | `testing/synctest` GA, container-aware `GOMAXPROCS`, `sync.WaitGroup.Go`, `encoding/json/v2` behind `GOEXPERIMENT` |
-| **1.26** | `errors.AsType`, `new(expr)`, Green Tea GC default, `go fix` modernizers, `crypto/hpke`, experimental `goroutineleak` profile |
-| **1.27** | Generic methods, `encoding/json/v2` GA, `uuid`, `crypto/mldsa`, `goroutineleak` GA, `stdversion` vet check in `go test`, `go doc pkg@version`, `Server.MaxHeaderValueCount` |
+| **1.26** | `errors.AsType`, `new(expr)`, Green Tea GC default, `go fix` modernizers, `crypto/hpke`, `testing/cryptotest.SetGlobalRandom`, `io.ReadAll` faster, `B.Loop` inlining fix, experimental `goroutineleak` profile |
+| **1.27** | Generic methods, `encoding/json/v2` GA and `encoding/json` on the v2 engine, size-specialized malloc (≤80 B), `strings.CutLast`/`bytes.CutLast`, `uuid`, `crypto/mldsa`, `tls.MLDSA*`, `goroutineleak` GA, `stdversion` vet check in `go test`, `go doc pkg@version`, `Server.MaxHeaderValueCount`, `synctest.Sleep`, `httptest.NewTestServer`, HTTP/2 client priority, HTTP/1 response auto-drain, faster/larger default flate |
 | **1.24–1.27 security helpers** | `crypto/rand.Text`, `crypto/cipher.NewGCMWithRandomNonce` (1.24); `net/http.CrossOriginProtection` (1.25); `crypto/fips140.Enforced`/`WithoutEnforcement` (1.26); `crypto/mldsa` (1.27) |
 
 `runtime/secret` (introduced 1.26; still experimental in 1.27, linux/amd64 and linux/arm64) and `simd` (1.26/1.27; `simd/archsimd` and portable `simd`) are experiments behind `GOEXPERIMENT`; do not build a production dependency on them.
+
+**Go 1.28 (RC as of December 2026, release target February 2027)** is preview, not a support claim: run `GOTOOLCHAIN=go1.28rc1 go test ./...` without touching `go.mod`. Even on a `go 1.27` line the 1.28 toolchain enforces `go 1.24` for generic type aliases, lets lowercase `http_proxy` beat `HTTP_PROXY`, validates ECDSA hash lengths, and changes `strconv.Unquote` for escaped rune literals above 0x7F. Raising to `go 1.28` adds the `string(int)` compile error (run `go fix`'s `stringintconv`), makes `Transport.CancelRequest` a no-op (use `NewRequestWithContext`), enables TLS UPKI revocation checks when a local cache exists, and allows untyped composite literals. `maps.Grow` and non-experimental `simd` arrive in that release. `[RC]`
+
+After raising the floor, run `go fix -diff ./...` from a clean tree and review the patch; modernizers only fire where the module/build-tag floor permits the feature, and `//go:fix inline` migrates deprecated APIs (see [design.md](design.md#modern-go-helpers)).
+
+**Upgrade in two commits.** Change the `toolchain` line first, keep the `go` line, and run the tests: toolchain-only behaviour changes surface alone. Then raise the `go` line and test again, so GODEBUG-default and vet changes have few suspects. Before the first commit, search `go.mod` and `//go:debug` for removed GODEBUG settings — Go 1.27 removed `asynctimerchan`, `gotypesalias`, `tlsunsafeekm`, `tlsrsakex`, `tls3des`, `tls10server`, and `x509keypairleaf`, and pinning one to an old value fails the `go` command. `[REL]`
 
 
 ## The module graph is the attack surface
@@ -207,11 +213,14 @@ linters:
   enable:
     - bodyclose            # an unclosed HTTP response leaks the connection
     - contextcheck         # a context not derived from the caller's
+    - copyloopvar          # redundant pre-1.22 loop-variable copies
     - errorlint            # %v on an error instead of %w; == instead of errors.Is
     - gosec                # security patterns
+    - intrange             # 3-clause loops -> range over int (floor permitting)
     - misspell
     - modernize            # Go 1.26+ modernizers; tracks the module's go directive
     - noctx                # a request without a context
+    - perfsprint           # fmt.Sprintf without verbs -> concat/strconv
     - rowserrcheck         # rows.Err() never checked
     - sqlclosecheck        # rows/stmt not closed
     - unparam              # an always-constant parameter or ignored result
@@ -272,3 +281,4 @@ formatters:
 | `[SEC]` | Go Security Best Practices — https://go.dev/doc/security/best-practices |
 | `[SLSA]` | SLSA supply-chain levels — https://slsa.dev/ |
 | `[LINT]` | golangci-lint configuration — https://golangci-lint.run/docs/configuration/ |
+| `[RC]` | Go 1.28 draft release notes (RC, December 2026) — https://go.dev/doc/go1.28 |

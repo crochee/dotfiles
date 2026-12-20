@@ -3,8 +3,10 @@ metadata. It holds the arXiv and Semantic Scholar recipes, the rate limits, and 
 
 # Academic sources
 
-Two free APIs carry most of the paper route. Neither needs a key for the basic calls, and both have
-a limit worth knowing before the run starts.
+Four free APIs carry the paper route: arXiv (preprints), Semantic Scholar (citation graph),
+Crossref (DOI metadata and retraction/correction relations) and PubMed E-utilities (biomedical
+literature and notices). None needs a key for basic calls, and each has a rate limit worth knowing
+before the run starts; OpenAlex is a useful fallback.
 
 ## arXiv REST API
 
@@ -135,23 +137,69 @@ The documented budget is roughly one request per second, and about 100 per secon
 you need it, apply for one and put it in the environment; do not work around the limit by
 hammering the endpoint.
 
+## Crossref REST API
+
+Crossref is the DOI metadata registry for most journals and many conference proceedings. Query it
+by DOI for authoritative metadata and to check whether a paper has been corrected, updated or
+retracted.
+
+```bash
+# Metadata for one DOI; add mailto to enter the polite pool.
+curl -s "https://api.crossref.org/v1/works/10.1038/s41586-020-2649-2?mailto=you@example.com"
+
+# Search works by title when you only have the title.
+curl -s "https://api.crossref.org/v1/works?query.title=attention+is+all+you+need&rows=5&mailto=you@example.com"
+```
+
+- **Rate limits changed on 1 December 2025:** the public pool allows 5 single-work requests/s or 1
+  search/list request/s with a concurrency cap of 1; the polite pool (identified by `mailto` or the
+  `agent` header) allows 10 single-work requests/s or 3 search/list requests/s with a concurrency
+  cap of 3. Without an email in the request or User-Agent you share the public pool. Cache the
+  JSON in the run workspace rather than re-fetching.
+- **What to read:** `status`, `publisher`, `type`, `title`, `author`, `issued`/`published`,
+  `container-title`, `DOI`, `relation`, `update-to`, `is-referenced-by-count`. Correction and
+  retraction notices appear under `update-to`/`relation`; publisher pages can lag or lead the
+  registry, so check both before declaring a paper clean.
+- **Retraction check:** Crossref acquired Retraction Watch and exposes Retraction Watch retractions
+  through its API. For any paper carrying a clinical, safety or performance claim, check Crossref
+  update/relation metadata and Retraction Watch (via Crossref or the database), plus PubMed's
+  retraction notices for biomedical work. A retracted or corrected paper is a fact about the
+  literature, not evidence for the claim.
+
+## PubMed and OpenAlex
+
+- **PubMed E-utilities** (`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/`): `esearch.fcgi` returns
+  PMIDs, `efetch.fcgi` returns records (`retmode=xml` for structured metadata). Rate limit is 3
+  requests/s without a key and 10 requests/s with a free NCBI API key. Include publication types
+  and comments to catch retraction and expression-of-concern notices.
+- **OpenAlex** (`https://api.openalex.org/works/doi:10.xxxx/yyyy`): free DOI metadata and citation
+  graph; a free API key is strongly recommended. Use it as a fallback when Semantic Scholar is
+  rate-limited or for an author/venue cross-check; citation counts still measure attention, not
+  correctness.
+
 ## Rate limits at a glance
 
 | Service | Limit | Key |
 |---|---|---|
 | arXiv API | about one request every three seconds | none needed |
 | Semantic Scholar graph API | about one request per second, and **429 without a key** | optional |
+| Crossref REST API | public 5 single/s or 1 list/s; polite 10 single/s or 3 list/s | `mailto` for polite pool |
+| PubMed E-utilities | 3 requests/s; 10 requests/s with key | optional NCBI key |
+| OpenAlex | free API key strongly recommended | optional |
 | GitHub REST API | 60 requests per hour per IP | optional |
 
 ## The paper route in a run
 
-1. **Search** — arXiv by category, title, and author. Log the query as a hop.
+1. **Search** — arXiv by category, title, and author; use Crossref when you have a DOI or title.
+   Log the query as a hop.
 2. **Screen** — read the abstracts from the feed. Note the ones that bear on the claim.
 3. **Open** — read the abstract page, then the PDF, for the papers that survive screening. Log
    evidence only from papers you opened.
-4. **Follow the graph** — the references and the citing papers, through Semantic Scholar when it
+4. **Check status** — query Crossref (and PubMed for biomedical papers) for retraction, correction
+   or expression of concern; record the status and DOI in the evidence row before relying on it.
+5. **Follow the graph** — the references and the citing papers, through Semantic Scholar when it
    answers and through the papers' own reference lists when it does not.
-5. **Look for the counterweight** — the replication that failed, the critique, the survey that
+6. **Look for the counterweight** — the replication that failed, the critique, the survey that
    disagreed, the benchmark that showed contamination. Search for them by name, not by hope.
 
 ## Traps
@@ -165,3 +213,7 @@ hammering the endpoint.
 - Semantic Scholar's 429 is not an empty result set. Do not record "no citing papers found" from a
   refused request.
 - A citation count measures attention, not correctness, and not replication.
+- A retracted, corrected or expression-of-concern paper is not evidence for its original claim; check
+  Crossref/Retraction Watch and PubMed notices, and say the status in the row.
+- A Crossref, OpenAlex or PubMed rate-limit error is not an empty result set; record the failure
+  instead of "no papers found".

@@ -3,7 +3,7 @@ name: agent-engineering
 description: "Builds or evaluates an LLM agent as a bounded system: context budget, tool schemas the model can act on, subagent slices, and a measured eval pass rate. Use when designing an agent loop, its tools, MCP integration, or its eval suite. Not for prompt copywriting, model training, Kubernetes operators (k8s-operator), or an HTTP contract (api-design). 中文：设计 agent 循环、工具 schema、子 agent、eval 通过率。"
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Agent Engineering
@@ -33,7 +33,7 @@ Read the repository before writing server code. The dependency file decides whic
 | Repository signal | Guidance | Read |
 |---|---|---|
 | `package.json` depends on `@modelcontextprotocol/server` or `@modelcontextprotocol/sdk` | TypeScript SDK | `references/mcp.md#typescript` |
-| `pyproject.toml` declares `mcp` (FastMCP) | Python SDK | `references/mcp.md#python` |
+| `pyproject.toml` declares `mcp` (v2 `MCPServer`; v1 `FastMCP`) | Python SDK | `references/mcp.md#python` |
 | `Cargo.toml` depends on `rmcp` | Rust SDK | `references/mcp.md#rust` |
 | Two or more of the above | one SDK per existing server; a new server follows the repository's dominant language | the matching section |
 | None | no server work to do; review against the shared invariants | `references/architecture.md`, `references/context.md` |

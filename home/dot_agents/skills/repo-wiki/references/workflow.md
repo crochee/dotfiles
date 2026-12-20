@@ -70,7 +70,7 @@ Detection comes first because the page set determines what the scaffold creates.
 
 Collect five categories:
 
-1. **Metadata** — project name, description, version, dependencies, from the README and the package manifests.
+1. **Metadata** — project name, description, version, dependencies, from the README and the package manifests; also read AGENTS.md, SKILL.md or llms.txt when present for stated conventions and commands (never quote secret values from them).
 2. **Directory structure** — the tree, pruned of noise (`.git`, `node_modules`, `__pycache__`, `dist`, `build`, `target`, `.venv`).
 3. **Entry points** — what actually executes when the CLI runs or the server starts.
 4. **Configuration sources** — environment variables (`os.environ.get`, `os.getenv`, `process.env`), config files, CLI flag parsers.

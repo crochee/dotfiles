@@ -14,12 +14,12 @@
 
 | Page | Content Source |
 |------|----------------|
-| Overview | README.md, package files, entry point docs |
+| Overview | README.md, package files, entry point docs; AGENTS.md / llms.txt when present (conventions only) |
 | Quick Start | Install scripts, Makefile targets |
 | Project Structure | Directory tree, module layout |
 | Configuration | Env vars, config files, CLI args |
 | Usage | README examples, test files |
-| Development | Makefile, test config, lint config |
+| Development | Makefile, test config, lint config, CONTRIBUTING.md, AGENTS.md / SKILL.md conventions |
 
 ## Optional Pages (When Detected)
 

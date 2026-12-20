@@ -496,7 +496,9 @@ classDiagram
 - The first line is always `flowchart`, `sequenceDiagram` or `classDiagram`. `flowchart` is the recommended syntax for architecture diagrams.
 - Node labels go in square brackets for flowcharts: `[text]`
 - Arrow labels go on the arrow: `-->|label|`
-- Do not draw a diagram unless you understand the actual flow. If you are unsure, write a text description instead.
+- Quote labels containing parentheses, brackets, slashes, colons or quotes: `A["GET /users (cached)"]`; unquoted `()` is read as a node shape.
+- Do not use `end` as a node id; it closes a subgraph. Use `end_node`.
+- Do not draw a diagram unless you understand the actual flow. If you are unsure, write a text description instead. Render every Mermaid fence with a pinned renderer before delivery; an unrendered fence is untested.
 
 ---
 

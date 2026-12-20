@@ -3,7 +3,7 @@ name: frontend-design
 description: "Produces a screen a user can finish a job on and a frontend that survives scale: flow and five-state coverage, a token-driven visual system, strict TypeScript, state and data architecture, the testing trophy, WCAG 2.2 AA, performance budgets and scored audits. Use when planning UX, building a design system or component library with Tailwind or CSS, implementing React/Next/Vite apps, choosing a test layer (Vitest, Testing Library, Playwright) or replaying an LLM response, fixing a templated or inaccessible UI, auditing accessibility, or reviewing a large TypeScript codebase. Not for backend or API contracts, or formal conformance statements (VPAT/ACR). 中文：UX 流程、设计系统、组件实现、状态与数据架构、前端测试抉择、可访问性、性能预算、界面审计。"
 license: MIT
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Frontend Design & Engineering
@@ -198,4 +198,4 @@ Every mode ends with evidence: contrast ratios per pair, the axe command and out
 | `[TURBO]` | Turborepo docs — https://turborepo.com/docs |
 | `[PNPM]` | pnpm workspaces — https://pnpm.io/workspaces |
 | `[ZOD]` | Zod — https://zod.dev/ |
-| `[TS7]` | Announcing TypeScript 7 — https://devblogs.microsoft.com/typescript/ |
+| `[TS7]` | Announcing TypeScript 7.0 — https://devblogs.microsoft.com/typescript/announcing-typescript-7-0 |

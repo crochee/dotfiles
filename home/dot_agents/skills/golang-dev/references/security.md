@@ -39,7 +39,7 @@ if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 - **Query and headers:** bound `r.URL.Query()` size by the request line limit, cap `PageSize` and similar parameters at the parse site, and reject unknown enum values rather than defaulting.
 - **Multipart:** `MaxBytesReader` caps total request bytes (and therefore disk temp files); `r.ParseMultipartForm(maxMemory)` caps in-memory bytes plus a reserve for non-file parts. Call `r.MultipartForm.RemoveAll()` in custom handlers/tests; tune `GODEBUG=multipartmaxparts`/`multipartmaxheaders` if defaults do not fit.
 
-Unknown JSON fields: `DisallowUnknownFields` is a compatibility decision, not a security one — it breaks clients on every additive change. Accept unknown fields at the edge and map into a strict internal type.
+Unknown JSON fields: `DisallowUnknownFields` (v1) and `RejectUnknownMembers` (v2) are a compatibility decision, not a security one — they break clients on every additive change. Accept unknown fields at the edge and map into a strict internal type.
 
 ## Paths and files
 
@@ -126,8 +126,8 @@ Token rules:
 
 ## TLS and the web surface
 
-- **`MinVersion: tls.VersionTLS13`** (TLS 1.2 only with a documented reason; Go's default minimum is 1.2); leave `CurvePreferences` nil to inherit Go's defaults (`X25519MLKEM768` from 1.24; `SecP256r1MLKEM768`/`SecP384r1MLKEM1024` from 1.26) — setting it explicitly replaces the post-quantum defaults. TLS 1.3 cipher suites are not configurable. Rotate certificates via the platform. `[DOC]`
-- **Defaults follow the `go` directive:** a module on an older `go` line built with a newer toolchain can retain old security defaults (`tlssha1`, `tlsmlkem`, `tlssecpmlkem`). Raise the `go` directive or pin the `GODEBUG` settings explicitly; never use `InsecureSkipVerify` outside tests.
+- **`MinVersion: tls.VersionTLS13`** (TLS 1.2 only with a documented reason; Go's default minimum is 1.2); leave `CurvePreferences` nil to inherit Go's defaults (`X25519MLKEM768` from 1.24; `SecP256r1MLKEM768`/`SecP384r1MLKEM1024` from 1.26) — setting it explicitly replaces the post-quantum defaults. TLS 1.3 accepts ML-DSA certificate signatures (`tls.MLDSA44/65/87`, 1.27); `crypto/mldsa` supports FIPS 204. TLS 1.3 cipher suites are not configurable. Rotate certificates via the platform. `[DOC]`
+- **Defaults follow the `go` directive, with exceptions:** a module on an older `go` line built with a newer toolchain can retain old security defaults (`tlssha1`, `tlsmlkem`, `tlssecpmlkem`). Raise the `go` directive or pin the `GODEBUG` settings explicitly. Go 1.27 enforces the newer behaviour regardless of floor for `tls10server` (TLS 1.2 minimum), `tlsrsakex`, `tls3des`, `tlsunsafeekm`, and `x509keypairleaf`. Never use `InsecureSkipVerify` outside tests.
 - **Terminate at the edge or in-process consistently:** a backend that trusts `X-Forwarded-For` without a trusted proxy chain is trusting the client.
 - **CORS:** exact `scheme://host[:port]` origin allowlist (no prefix matching, reject `null`), `Vary: Origin`, never reflect arbitrary `Origin`; `*` with credentials is invalid and `*` without credentials is still a data-leak amplifier.
 - **CSRF:** on Go 1.25+, wrap cookie-authenticated browser routes with `http.NewCrossOriginProtection()` (rejects unsafe cross-origin requests via `Sec-Fetch-Site`/`Origin`); keep `SameSite` (Lax/Strict; None requires Secure) and per-session tokens for non-Fetch-metadata flows. Never make GET/HEAD/OPTIONS state-changing — the built-in check allows them. A bearer-header JSON API is CSRF-exempt only if it rejects cookie auth for that route and CORS is not wildcard.
@@ -138,7 +138,7 @@ Token rules:
 
 A user-supplied URL is an SSRF primitive: the service can reach the metadata endpoint (`169.254.169.254`), the cluster network, or localhost admin ports.
 
-- **Allowlist scheme and destination host/port** (or a fixed set); reject userinfo and IPv6 zone IDs; never fetch an arbitrary URL on a user's behalf.
+- **Allowlist scheme and destination host/port** (or a fixed set); reject userinfo and IPv6 zone IDs; never fetch an arbitrary URL on a user's behalf. On Go 1.26+, `url.Parse` rejects colons in the host subcomponent (for example `http://localhost:80:80/`) unless `urlstrictcolons=0`; this hardens parsing but does not replace destination validation.
 - **Resolve once, then validate and pin:** `Unmap()` IPv4-in-IPv6 addresses and reject loopback, private, link-local, unique-local (`fc00::/7`), multicast, unspecified, `0.0.0.0/8`, `100.64.0.0/10`, `169.254.0.0/16`, `198.18.0.0/15`; dial the pinned IP via `DialContext`/`Control` while preserving the hostname for TLS SNI/`Host` (defeats DNS rebinding). Do not rely on `IsGlobalUnicast` alone.
 - **Disable or validate proxies:** `Transport.Proxy` defaults to `ProxyFromEnvironment`; set `Proxy: nil` or re-validate the proxy destination.
 - **No redirects** (`CheckRedirect: func(...) error { return http.ErrUseLastResponse }`) or re-resolve/re-validate every hop and cap redirects and header bytes.

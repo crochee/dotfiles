@@ -139,4 +139,20 @@ a JSON Schema and `$ref` can point anywhere in it, not only at `components`.
 
 A document that still says `openapi: 3.0.3` is not the baseline: `type: [string, "null"]` replaces
 `nullable: true`, `exclusiveMinimum` carries the value rather than a flag, and a schema's `example`
-becomes the `examples` array. OpenAPI 3.2 is out of scope for this skill.
+becomes the `examples` array.
+
+**OpenAPI 3.2 (3.2.0 released 2025-09-19; 3.2.1 latest as of Dec 2026) is an opt-in, not this
+skill's baseline.** It adds `QUERY` operations, `additionalOperations`, `itemSchema`, `$self`, and
+hierarchical tags. Tooling is still uneven: an October 2026 survey of 133 products found only 36 of
+95 surveyed readers accepted 3.2, while many more accept the document and silently drop the new
+operations (Redoc, code generators, gateways), and Spectral/swagger-parser reject it. Publish 3.1
+unless every consumer, gateway, doc renderer, and SDK generator in your chain is verified to read
+3.2 — and test that a `QUERY` or new operation actually appears in the rendered docs and generated
+client, not merely that the tool exits 0. Treat 3.2 as a separate migration with its own fixtures.
+
+## Sources
+
+| Tag | Source |
+|---|---|
+| `[OAS31]` | OpenAPI Specification 3.1.x — https://spec.openapis.org/oas/v3.1.0.html |
+| `[OAS32]` | OpenAPI Specification 3.2.x — https://spec.openapis.org/oas/ ; OpenAPI 3.2 tooling survey (Oct 2026) — https://apievangelist.com/2026/10/09/a-year-after-openapi-3-2-most-api-tooling-cannot-read-it |

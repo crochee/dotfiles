@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.3.0
+
+Absorbed calibration and rewrite guards from `blader/humanizer` v4.0–v5.0.2 while keeping this
+package's stricter surface-only contract (no invented details).
+
+**Changed**
+
+- Preserve en dashes in numeric ranges and established notation (B3); treat closing "Overall," /
+  "Ultimately," sentences as A2 closers and "the hard part is" stand-ins as A9 formulas.
+- Informal human text (chat, rants, reviews) needs two unrelated tells before a rewrite; preserve
+  fragments, blunt openers and the writer's anger. A plain "let me know" is not chatbot residue by
+  itself.
+- Protect direct quotations, the writer's voice and explicit length limits before editing; read the
+  rewrite as its own draft for newly introduced tells, and never invent a detail to replace a vague
+  phrase.
+- Credits updated to `blader/humanizer` v5.0.2; scanner rules and pattern numbering unchanged.
+
 ## 2.2.0
 
 The package drops its evaluation suite. The trigger runner and the rewrite runner were the only

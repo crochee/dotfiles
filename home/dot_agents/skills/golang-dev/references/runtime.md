@@ -268,7 +268,10 @@ func alias(b []byte) string {
 - **`reflect.TypeFor[T]()`** (1.22) replaces `reflect.TypeOf((*T)(nil)).Elem()`.
 - **Do not mutate through reflect in production paths.** `Value.Set`, `FieldByName`, and `Interface()` allocate, are not inlinable, and fail at runtime where a type assertion would fail at compile time.
 - **A type assertion is reflection's cheap cousin:** `v, ok := x.(T)` costs one interface check; a `reflect` walk costs orders of magnitude more.
-- **`encoding/json` and struct tags are reflection;** on Go 1.27+ `encoding/json` v1 is backed by the faster v2 engine with legacy defaults, while `encoding/json/v2`/`jsontext` give stricter defaults (reject invalid UTF-8 and duplicate names). On older floors or after profiling, generated encoders (`easyjson`, `jsoniter`) may still help; never hand-roll a `reflect` loop.
+- **`encoding/json` and struct tags are reflection.** On Go 1.27+ the v1 API (`encoding/json`) is backed by the v2 engine with v1 defaults:
+  - **v1 API:** unmarshal is significantly faster (one 79 KB payload measured ~25% faster with ~29% fewer allocations); marshal is broadly at parity in the release notes, but independent typed-struct benchmarks found it ~1.5× slower while `any` marshaling got faster — benchmark a marshal hot path against `GOEXPERIMENT=nojsonv2` before accepting it. Behaviour is preserved but error text may change: assert error types (`*json.SyntaxError`, `*json.UnmarshalTypeError`), not strings. `nojsonv2` is a temporary escape hatch.
+  - **v2 API (`encoding/json/v2`, `jsontext`):** stricter defaults — rejects duplicate names and invalid UTF-8, exact-case field names, nil slice/map encode as `[]`/`{}`, `omitempty` no longer drops `false`/`0` (use `omitzero`), `time.Duration` has no default form, HTML escaping is minimal (enable with `jsontext.EscapeForHTML(true)`), maps are unsorted unless `Deterministic(true)` is passed, and `Marshal` prefers a non-nil pointer. Options include `RejectUnknownMembers(true)`, `MatchCaseInsensitiveNames(true)`, and the `case:ignore`/`embed` tags. Unmarshal is 1.5–2.3× faster than the old engine in public benchmarks. Migrate option-by-option with `encoding/json`'s `DefaultOptionsV1()` passed to `jsonv2.Marshal`/`Unmarshal` (flip one behaviour at a time with its `FormatDurationAsNano(true)` etc.), or compare production traffic with `jsonsplit`.
+  - On older floors or after profiling, generated encoders (`easyjson`, `jsoniter`) may still help; never hand-roll a `reflect` loop. `[REL]` `[BENCH]`
 
 ### cgo: the cost and the rules
 
@@ -314,4 +317,5 @@ A change that adds `unsafe` without a test that fails on the old code is a chang
 | `[REL]` | Go release notes — https://go.dev/doc/devel/release |
 | `[UBER]` | Uber Go Style Guide — https://github.com/uber-go/guide/blob/master/style.md |
 | `[CGO]` | cgo documentation (`cmd/cgo`) — https://pkg.go.dev/cmd/cgo |
-| `[DOC]` | Standard library docs (`unsafe`, `reflect`, `runtime/cgo`) — https://pkg.go.dev/ |
+| `[DOC]` | Standard library docs (`unsafe`, `reflect`, `runtime/cgo`, `encoding/json`, `encoding/json/v2`) — https://pkg.go.dev/ |
+| `[BENCH]` | Independent Go 1.27 JSON benchmarks — Daniel Lemire https://lemire.me/blog/2026/08/29/the-new-go-json-api-twice-as-fast-or-1-5x-slower/ ; ImportStatic https://importstatic.com/go/go-json-v2-migration |

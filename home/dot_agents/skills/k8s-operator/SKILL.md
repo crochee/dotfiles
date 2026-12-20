@@ -3,7 +3,7 @@ name: k8s-operator
 description: "Delivers a Kubernetes operator that converges on every run: structural CRDs, level-triggered reconcile, safe finalizers, least-privilege RBAC, envtest/kind/chaos-proven behaviour, Day-2 operations, multi-cluster fleets, backup/restore and disaster recovery, quotas/cost, observability, supply-chain (SLSA/Sigstore) and audit/compliance, and an upgrade path that keeps stored objects readable. Use when writing, reviewing, testing, debugging, or operating a controller (kubebuilder/controller-runtime or kube-rs), designing a CRD API, adding a webhook or conversion, proving reconcile behaviour with envtest, running Day-2 upgrades/drains/quota/cost, designing fleet topology and DR drills, adding traces/metrics/audit, or verifying signed images/provenance. Not for general cluster administration unrelated to the operator, Helm-only chart work, or RBAC escalation auditing. 中文：写/审 controller、CRD/版本/转换、reconcile、finalizer、RBAC、envtest/kind/混沌测试、升级与发布、Day-2 运维、多集群、备份恢复与容灾、配额与成本、可观测性、供应链安全（SLSA/Sigstore）、审计与合规。"
 license: MIT
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
 ---
 
 # Kubernetes Operator

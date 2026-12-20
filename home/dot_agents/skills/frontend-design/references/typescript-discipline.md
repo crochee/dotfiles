@@ -118,7 +118,7 @@ Use brands where a mix-up is plausible and costly (ids, money, timezones, HTML f
 
 ## TS 7 (the native compiler)
 
-TypeScript 7 is the Go port; `tsc` is the CLI and semantics are unchanged — this is a compiler performance release, not a language change.
+TypeScript 7 is the Go port; `tsc` is the CLI and semantics are unchanged — this is a compiler performance release, not a language change. TS 7.0 shipped stable on 2026-07-08 (7.0.x is current); TS 7.1 is in RC as of Dec 2026.
 
 - **Full-project type-checking is fast enough to run on every save and every PR**, which removes the main reason teams weakened `strict` or skipped `noEmit`.
 - **The compiler API is reimplemented**; tools that patch the old TypeScript internal API (some codemods, frameworks, type-aware linters) need a version that supports 7. Pin the toolchain in one place and upgrade the ecosystem together.
@@ -143,7 +143,7 @@ These require type information; a lint pass without it misses exactly the promis
 | Tag | Source |
 |---|---|
 | `[TS]` | TypeScript handbook and release notes — https://www.typescriptlang.org/docs/ |
-| `[TS7]` | Announcing TypeScript 7 — https://devblogs.microsoft.com/typescript/ |
+| `[TS7]` | Announcing TypeScript 7.0 — https://devblogs.microsoft.com/typescript/announcing-typescript-7-0 |
 | `[ESLINT]` | typescript-eslint typed rules — https://typescript-eslint.io/rules/ |
 | `[ZOD]` | Zod docs — https://zod.dev/ |
 | `[MDN]` | MDN: Fetch, URL, Storage — https://developer.mozilla.org/ |

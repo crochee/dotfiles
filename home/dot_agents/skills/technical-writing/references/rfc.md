@@ -48,6 +48,22 @@ cannot build from. The guide level is written in the vocabulary of the people wh
 the feature; the reference level names types, defaults, limits, error conditions and the
 exact behaviour at each boundary.
 
+## Normative language (BCP 14)
+
+If an RFC uses uppercase MUST, MUST NOT, SHOULD, SHOULD NOT, MAY or RECOMMENDED as requirement levels,
+cite **BCP 14 (RFC 2119 + RFC 8174)** where they first appear and use the uppercase form
+consistently. The 2025 IESG statement clarifying BCP 14 adds three practical rules:
+
+- **Key words are optional.** A plain imperative such as "The client sends CR and LF after a
+  command" is normative without them. Use the key words sparingly, where interoperability or
+  avoiding harm actually requires it.
+- **SHOULD/RECOMMENDED present a choice.** State the consequence of not following the advice and
+  why the alternative is worse; do not use SHOULD merely to avoid committing to MUST. For a
+  backward-compatibility exception, say so explicitly.
+- **Keep normative text in the body.** Do not put requirement-level key words in the abstract,
+  examples, IANA considerations, or diagrams/figures/captions; write the requirement in the main
+  prose or a code block first.
+
 ## The sample of one
 
 An RFC is reviewable when it contains **at least one fully worked instance** — one real

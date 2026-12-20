@@ -243,6 +243,7 @@ Run `cargo fix --edition`, set `edition = "2024"` in `Cargo.toml`, run `cargo te
 | **1.90** | `rust-lld` default linker on `x86_64-unknown-linux-gnu` |
 | **1.91** | `str::floor_char_boundary` / `ceil_char_boundary` |
 | **1.97** | `CARGO_BUILD_WARNINGS=deny` / `[build] warnings = "deny"` — deny warnings without `RUSTFLAGS` cache invalidation |
+| **1.99** | `extern "C"` / `extern "C-unwind"` variadic function definitions (`...` → `VaList`, `VaArgSafe`); `Box::into_non_null`/`from_non_null`; `String::from_utf8_lossy_owned`; `size_of_val_raw`/`align_of_val_raw`; guidance against round-trip unleaking after `Box::leak` |
 | **1.100** | Never type `!` (`Infallible = !`); `std::alloc::Allocator` (`Vec::new_in`, `Box::new_in`); `core::mem::DropGuard`; `conjure_zst`; `[lints.cargo] unused_dependencies`; `.cargo/config.toml` `[registry] global-min-publish-age`; build-dir layout v2 |
 
 ## Release profile and binary size

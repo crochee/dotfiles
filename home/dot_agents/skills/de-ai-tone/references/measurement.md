@@ -64,8 +64,8 @@ that sentence in the before-after table's `Reason` column.
 
 ## False positive classes
 
-The patterns are deliberately narrow — multi-word phrases and closed lexicons — but eleven classes of
-false positive survive, and all eleven are legitimate keeps.
+The patterns are deliberately narrow — multi-word phrases and closed lexicons — but thirteen classes
+of false positive survive, and all thirteen are legitimate keeps.
 
 | Class | Example | Handling |
 |---|---|---|
@@ -80,6 +80,8 @@ false positive survive, and all eleven are legitimate keeps.
 | A necessary item list | API parameter lists, meeting action items | Keep; a list is the clearest form for those. |
 | Deliberate authorial parallelism | 「他来了，他看见了，他做到了」 | Keep; the repetition is the author's rhetoric, not a tic. |
 | A same-shape adjective triad | 可靠、安全、灵活 / "reliable, secure, and flexible" | Judge; the shape fires in both languages, so decide with the keep/kill table instead of by reflex. <!-- scan: ignore triadic-padding the triad is quoted as an example --> |
+| Informal human text | A chat message, rant or review with lowercase, fragments and blunt openers | Keep; a lone tell is not enough there (chatbot residue excepted); two unrelated tells make it a rewrite target, and anger keeps its strength. |
+| Plain sign-off | "Let me know if you need anything else" in an ordinary message | Keep; the phrase predates chatbots; only the wrapper around a finished answer is residue. |
 
 Suppression is per line and per category. The marker names the category token or the pattern number,
 and carries a reason:
@@ -134,6 +136,7 @@ How much to accept, by document type:
 | Chinese workplace document (公文/汇报/PRD) | Zero hits; conclusions first; no black jargon; no slogan ending |
 | Chinese technical doc (技术博客/开发文档) | Zero hits; accurate and brief; code blocks, YAML and links untouched |
 | Chinese everyday message (日常沟通/邮件) | Conclusion in the first sentence; no service-desk pleasantries |
+| Informal message, chat reply, rant | Rewrite only when two unrelated tells cluster; keep fragments, abbreviations, blunt openers and the anger's strength |
 | Legal, quoted or third-party text | Never edit; report the score and stop |
 
 ## Acceptance rule
@@ -147,6 +150,9 @@ How much to accept, by document type:
    versions and compare; read the qualifiers by hand.
 3. Every surviving hit has a reason in the log, and every rewrite row records whether precision was
    kept.
+4. Read the rewrite as its own draft: a newly introduced staged fragment, repeated paragraph shape
+   or generic reaction is a regression even when the score fell; any explicit length limit from the
+   writer or format still holds.
 
 The log's `Category` column carries the pattern number and the category token together, for example
 `A1 not-just-x`.

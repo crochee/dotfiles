@@ -160,6 +160,8 @@ func Sorted[T cmp.Ordered](in map[T]struct{}) []T {
 
 **Generic methods (1.27)** let a method declare its own type parameters (`func (r *Rand) N[Int ~int | ~int64](n Int) Int`) where the receiver's type is fixed and only the argument varies. An interface method may not declare type parameters, and a generic method cannot implement an interface method — so this is for concrete types, not for polymorphism.
 
+In hot code, pass the comparison, key, or hash as a `func` argument (`slices.SortFunc`/`slices.MaxFunc` pattern) instead of declaring a method on the type parameter: GC-shape dictionaries make a method call on a type parameter indirect per element even when the generic inlines. Keep the generic function small enough to inline (cost ≤80; check `-gcflags=-m=2`). Measured shapes, costs, and the pprof tell are in [diagnostics.md](diagnostics.md#generics-gc-shapes-and-dictionaries).
+
 ## Modern Go helpers
 
 | Feature | Since | Use it for |
@@ -189,12 +191,19 @@ func Sorted[T cmp.Ordered](in map[T]struct{}) []T {
 | `crypto/hpke` | 1.26 | hybrid public-key encryption |
 | `new(expr)` | 1.26 | initialise a pointer with an expression |
 | `errors.AsType` | 1.26 | the generic, type-safe form of `errors.As` |
+| `log/slog.NewMultiHandler` | 1.26 | fan out log records to several handlers |
+| `testing/cryptotest.SetGlobalRandom` | 1.26 | deterministic crypto randomness in a test (seed, not a reader) |
 | `encoding/json/v2`, `encoding/json/jsontext` | 1.27 | stricter JSON and faster decoding; `encoding/json` v1 stays supported |
 | `crypto/mldsa` | 1.27 | post-quantum ML-DSA signatures |
 | `uuid` | 1.27 | generate and parse UUIDs |
+| `bytes.CutLast`, `strings.CutLast` | 1.27 | split around the last separator |
+| `testing/synctest.Sleep` | 1.27 | sleep and `Wait` in one call inside a virtual-clock bubble |
+| `net/http/httptest.NewTestServer` | 1.27 | in-memory HTTP server for `synctest` |
 | generic methods | 1.27 | a method that declares its own type parameters |
 
-Every row is gated by the module's `go` directive, not by the toolchain that happens to be installed: a module with `go 1.24` cannot use `wg.Go`, `errors.AsType` or `encoding/json/v2`, and `go vet`'s `stdversion` analyzer reports the mismatch. `[REL]` `[CRC]`
+Every row is gated by the module's `go` directive, not by the toolchain that happens to be installed: a module with `go 1.24` cannot use `wg.Go`, `errors.AsType` or `encoding/json/v2`, and `go vet`'s `stdversion` analyzer reports the mismatch (and `go test` runs `stdversion` by default since 1.27). `[REL]` `[CRC]`
+
+When raising the `go` directive or toolchain, run `go fix -diff ./...` from a clean tree and review the patch: Go 1.26's rewritten `go fix` hosts the modernizers (`minmax`, `rangeint`, `stringscut`, `newexpr`, `waitgroupgo`, …), and a fixer fires only in a file whose module/build-tag floor permits the feature. `go tool fix help` lists analyzers; 1.27 adds `atomictypes`, `embedlit`, `slicesbackward`, `unsafefuncs`, renames `waitgroup` to `waitgroupgo`, and drops `fmtappendf`. `//go:fix inline` (1.26) on a deprecated forwarding function, type, or constant migrates callers at their next `go fix` — a source-level API migration, distinct from compiler inlining. Run it once per GOOS/GOARCH when platform files matter. `[BLOG]` `[REL]`
 
 `runtime/secret` (Go 1.26) is still an experiment in Go 1.27, not a stable package: it exists only with `GOEXPERIMENT=runtimesecret` on linux/amd64 and linux/arm64, and `go list std` does not show it. Go 1.27 makes goroutines started in secret mode inherit secret mode.
 
@@ -395,3 +404,4 @@ A tag at the top of a file must be followed by a blank line; a misplaced `//go:b
 | `[MOD]` | Go Modules Reference — https://go.dev/ref/mod |
 | `[REL]` | Go release notes — https://go.dev/doc/devel/release |
 | `[UBER]` | Uber Go Style Guide — https://github.com/uber-go/guide/blob/master/style.md |
+| `[BLOG]` | The Go Blog (`go fix`, `//go:fix inline`) — https://go.dev/blog/ |

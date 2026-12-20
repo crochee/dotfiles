@@ -128,7 +128,7 @@ threshold tables disagree, or when a Chinese pattern name differs between the tw
 
 The pattern table absorbs two MIT-licensed projects:
 
-- [`blader/humanizer`](https://github.com/blader/humanizer) v3.1.0 — MIT, © 2025 Siqi Chen
+- [`blader/humanizer`](https://github.com/blader/humanizer) v5.0.2 — MIT, © 2025 Siqi Chen
 - [`nothing0here/humanizer-zh`](https://github.com/nothing0here/humanizer-zh) v3.0.0-cn — MIT, © 2026 nothing0here
 
 Their upstream source is Wikipedia

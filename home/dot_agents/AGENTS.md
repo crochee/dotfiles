@@ -16,12 +16,12 @@ that means: read `skill://X`, then follow that skill's instructions.
 - A project's own `## Agent skills` block (issue tracker, triage labels, domain docs, written by
   `setup-matt-pocock-skills`) configures those skills for that repo. It wins on project facts;
   this file only adds the cross-repo flow.
-- 16 installed skills are **not** in your skill list: upstream marks them
+- 17 installed skills are **not** in your skill list: upstream marks them
   `disable-model-invocation: true`, so they are user-invoked only. They run when named —
   the names are below, and a project's own AGENTS.md may name them too:
   `ask-matt`, `grill-me`, `grill-with-docs`, `handoff`, `implement`, `implement-spec`,
-  `improve-codebase-architecture`, `retro`, `setup-matt-pocock-skills`, `teach`,
-  `to-questionnaire`, `to-spec`, `to-tickets`, `triage`, `wait-what`, `wayfinder`.
+  `improve-codebase-architecture`, `ponytail-task-to-pr`, `retro`, `setup-matt-pocock-skills`,
+  `teach`, `to-questionnaire`, `to-spec`, `to-tickets`, `triage`, `wait-what`, `wayfinder`.
 - Whether to use one of those is the human's call — never auto-trigger them.
 
 ## 3. Phase flow — three sets, one pipeline
@@ -66,7 +66,7 @@ when the answer has to hold up under questioning; use `research` for lookups.
 
 There is no OpenSpec CLI, no `openspec-*` skills, and no `writing-plans` or
 `subagent-driven-development` skills. `brainstorming` exists as a self-built skill (a copy of
-upstream superpowers v7.0.2 with the plan-writing stage removed): it finds out what the requester
+upstream superpowers v7.1.0 with the plan-writing stage removed): it finds out what the requester
 actually wants and produces an approved design doc, and it never writes an implementation plan.
 The planning flow stays:
 

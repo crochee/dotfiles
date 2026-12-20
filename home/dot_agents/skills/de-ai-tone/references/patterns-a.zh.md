@@ -21,8 +21,8 @@ A1 否定式对比 · A2 一句总结与碎片行 · A3 深刻金句 · A4 报�
 ### A2. One-line closers and dramatic fragments / 一句总结与碎片行
 
 **强度：** 出现一次即可动手。
-**观察：** That is the real win; That distinction matters; Let that sink in; This shows the importance of; The message was clear; In summary,; In conclusion,; To sum up,; All in all,; In short,; Key takeaways; Bottom line; This underscores the importance of; 这才是重点; 真正的意义在于; 总而言之; 综上所述; 由此可见; 总之
-**问题：** 这一行要求读者为某个结论停下来，而不是给结论增加内容；一串碎片句承载的强调，句子本身并没有承载。重复上一段内容的收尾句只是脚手架。
+**观察：** That is the real win; That distinction matters; Let that sink in; This shows the importance of; The message was clear; In summary,; In conclusion,; To sum up,; All in all,; In short,; Key takeaways; Bottom line; Overall,; Ultimately,; This underscores the importance of; 这才是重点; 真正的意义在于; 总而言之; 综上所述; 由此可见; 总之
+**问题：** 这一行要求读者为某个结论停下来，而不是给结论增加内容；一串碎片句承载的强调，句子本身并没有承载。重复上一段内容的收尾句只是脚手架，包括用「Overall,」「Ultimately,」把上一段再总结一遍的收尾句。
 **改写前：**
 > 重构后，发布流程从 40 分钟缩短到 6 分钟。这才是重点。
 **改写后：**
@@ -105,8 +105,8 @@ A1 否定式对比 · A2 一句总结与碎片行 · A3 深刻金句 · A4 报�
 ### A9. Fixed attention formulas / 固定关注句式
 
 **强度：** 出现一次即可动手。
-**观察：** 相比较…我更关心; 大家最容易盯着; 值得关注的是; 让我更感兴趣的是; 最值得关注的是; what interests me most is; what excites me most is; the most overlooked aspect here is; let's focus on what really matters
-**问题：** 句子先告诉读者哪件事重要，然后才说它是什么。这种公式换个话题照样成立，因为它什么也没说；注意力引导是舞台指示，不是事实。
+**观察：** 相比较…我更关心; 大家最容易盯着; 值得关注的是; 让我更感兴趣的是; 最值得关注的是; what interests me most is; what excites me most is; the most overlooked aspect here is; let's focus on what really matters; the hard part is; the part that; the part worth arguing about; 真正难的是; 难点在于
+**问题：** 句子先告诉读者哪件事重要，然后才说它是什么。这种公式换个话题照样成立，因为它什么也没说；注意力引导是舞台指示，不是事实。「the hard part is X」这类替身说法只把 X 推上前台，却没说出难在哪；直接点名约束或具体部分。
 **改写前：**
 > 相比较报表的华丽程度，我更关心数据什么时候能到。
 **改写后：**

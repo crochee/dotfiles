@@ -50,3 +50,4 @@ Apply this before the adversarial pass, not during review.
 | Behaviour | A file, a test name or a command output that demonstrates it |
 | Intention | An owner and a date, marked as a commitment rather than a fact |
 | External fact | A link to the primary source, not to a summary of it |
+| Normative requirement | An uppercase BCP 14 key word with a BCP 14 (RFC 2119 + RFC 8174) citation — only where interoperability or harm requires it — or a plain imperative sentence in the body; never in an abstract, example, IANA section or diagram caption |

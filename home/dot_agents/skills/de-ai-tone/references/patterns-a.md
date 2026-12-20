@@ -21,8 +21,8 @@ Nine shapes share one cause: the text spends a sentence on the importance of wha
 ### A2. One-line closers and dramatic fragments / 一句总结与碎片行
 
 **Strength:** act on one sighting.
-**Watch for:** That is the real win; That distinction matters; Read that again; Let that sink in; This shows the importance of; The message was clear; It was a lesson in; No aesthetic prior; No nostalgia; In summary,; In conclusion,; To sum up,; All in all,; All told,; In short,; Key takeaways; Bottom line; What this means is that; The key takeaway is; At the end of the day; This underscores the importance of; 这才是重点; 真正的意义在于
-**Problem:** The line asks the reader to pause on a claim instead of adding to it, and a row of fragments carries emphasis the sentence itself does not. A closer that repeats the paragraph before it is scaffolding.
+**Watch for:** That is the real win; That distinction matters; Read that again; Let that sink in; This shows the importance of; The message was clear; It was a lesson in; No aesthetic prior; No nostalgia; In summary,; In conclusion,; To sum up,; All in all,; All told,; In short,; Key takeaways; Bottom line; What this means is that; The key takeaway is; At the end of the day; Overall,; Ultimately,; This underscores the importance of; 这才是重点; 真正的意义在于
+**Problem:** The line asks the reader to pause on a claim instead of adding to it, and a row of fragments carries emphasis the sentence itself does not. A closer that repeats the paragraph before it is scaffolding — including a closing "Overall," or "Ultimately," sentence that re-says the paragraph.
 **Before:**
 > The queue retries failed jobs, so brief outages stop reaching users. This shows the importance of retries.
 **After:**
@@ -105,8 +105,8 @@ Nine shapes share one cause: the text spends a sentence on the importance of wha
 ### A9. Fixed attention formulas / 固定关注句式
 
 **Strength:** act on one sighting.
-**Watch for:** 相比较…我更关心; 大家最容易盯着; 值得关注的是; 让我更感兴趣的是; 最值得关注的是; what interests me most is; what excites me most is; the most overlooked aspect here is; let's focus on what really matters
-**Problem:** The sentence tells the reader which thing matters before saying anything about it, a formula that survives any topic because it says nothing. The attention it directs is a stage direction, not a fact.
+**Watch for:** 相比较…我更关心; 大家最容易盯着; 值得关注的是; 让我更感兴趣的是; 最值得关注的是; what interests me most is; what excites me most is; the most overlooked aspect here is; let's focus on what really matters; the hard part is; the part that; the part worth arguing about
+**Problem:** The sentence tells the reader which thing matters before saying anything about it, a formula that survives any topic because it says nothing. The attention it directs is a stage direction, not a fact. A stand-in such as "the hard part is X" stages X without naming the difficulty; name the constraint or the part instead.
 **Before:**
 > If I had to pick one thing, what interests me most is the migration window.
 **After:**

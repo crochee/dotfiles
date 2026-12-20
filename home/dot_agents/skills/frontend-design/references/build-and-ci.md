@@ -4,12 +4,17 @@
 
 | Concern | Default | Notes |
 |---|---|---|
-| Package manager | pnpm (workspaces + catalog) | strict `node_modules`, fast, disk-efficient; npm workspaces are the fallback |
-| Node | current LTS, pinned per repo | `.nvmrc`/`mise`/`volta` + `engines`; CI reads the same file |
-| Type check | `tsc --noEmit` (TS 7) | no emit, no bundler involvement; fast enough for every PR |
-| Bundler | Vite for SPAs; Next (Turbopack) for RSC/SSR | do not mix two app bundlers in one repo |
+| Package manager | pnpm 11 (workspaces + catalog) | strict `node_modules`, fast, disk-efficient; npm workspaces are the fallback |
+| Node | current LTS, pinned per repo | Node 26 active LTS / Node 24 maintenance (Dec 2026); from Node 27 one major per year, every release becomes LTS; `.nvmrc`/`mise`/`volta` + `engines`; CI reads the same file |
+| Type check | `tsc --noEmit` (TS 7) | TS 7.0 stable since July 2026; 7.1 RC Dec 2026; no emit, fast enough for every PR |
+| Bundler | Vite 8 for SPAs; Next 16 (Turbopack) for RSC/SSR | do not mix two app bundlers in one repo |
+| Test | Vitest 5 (browser mode) + Playwright | Vitest 5 released Sep 2026; Vitest 5/jsdom 31 need Node 24.15+ |
 | Lint | ESLint flat config, type-aware | Biome is a valid alternative — pick one per repo |
 | Format | Prettier (or Biome) | formatting is not a review topic |
+
+Current majors as of Dec 2026: Node 26 LTS, pnpm 11, TypeScript 7.0 (7.1 RC), React 19.3,
+Next 16, Vite 8, Vitest 5. The repository's lockfile is authoritative; this table is the
+baseline to compare a repo against, not a licence to upgrade without measurement.
 
 ```jsonc
 // package.json — the scripts CI calls, so local and CI cannot drift
@@ -21,8 +26,8 @@
     "test:e2e": "playwright test",
     "build": "vite build"
   },
-  "engines": { "node": ">=22" },
-  "packageManager": "pnpm@10"
+  "engines": { "node": ">=24" },
+  "packageManager": "pnpm@11"
 }
 ```
 
@@ -97,10 +102,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run typecheck lint test --filter=...[origin/main]
@@ -108,14 +113,14 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm turbo run e2e --filter=...[origin/main]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: playwright-trace, path: test-results/ }
 ```

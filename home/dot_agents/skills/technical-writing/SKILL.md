@@ -3,7 +3,7 @@ name: technical-writing
 description: "Produces engineering prose a named reader can act on: design docs, RFCs, Diátaxis documentation sets, located critiques. Use when drafting or reviewing a doc, or restructuring a doc set. Judges structure, not word-level style. Not for word-level polishing (de-ai-tone), API contracts (api-design), repository inventories (repo-wiki), or cited research notes (deep-research). 中文：写设计文档、RFC、重组文档集、评审文稿结构。"
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Technical Writing

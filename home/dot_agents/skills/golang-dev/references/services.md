@@ -79,6 +79,7 @@ mux.HandleFunc("GET /{$}", root) // exact "/" only; "/" is a prefix match for ev
 - Middleware is `func(http.Handler) http.Handler`. A wrapper around `http.ResponseWriter` **must implement `Unwrap() http.ResponseWriter`**, or `http.ResponseController` can no longer `Flush`/`Hijack` for every handler behind it. `[DOC]`
 - **Order matters:** recovery → request id → logging → body limit → coarse rate limit → auth → per-principal quota → authz → handler. Recovery is outermost so a panic in auth is still counted; the body cap and the coarse limiter run before auth, so a flood never pays for token verification. A per-principal quota needs the identity, so it sits after auth.
 - A middleware that writes a response must not call `next` afterwards; `http.Error` after a partial write is a superfluous-WriteHeader bug.
+- **HTTP/2 priority (1.27):** the server honors RFC 9218 client priority signals; set `Server.DisableClientPriority = true` if strict round-robin serving is preferred (custom write schedulers take precedence either way).
 
 ## Body limits and load shedding
 
@@ -111,7 +112,7 @@ mux.HandleFunc("GET /{$}", root) // exact "/" only; "/" is a prefix match for ev
 - **Tune the transport**: `MaxIdleConnsPerHost` (default 2 is too low), `IdleConnTimeout` below the upstream's keep-alive, `ForceAttemptHTTP2` where it helps.
 - **Retry only idempotent operations**, only on transport failures and `429`/`502`/`503`/`504`, with a budget, jittered exponential backoff, and the caller's deadline as the ceiling. A retry that ignores the deadline turns one slow call into a timeout cascade.
 - **Circuit breaker** per downstream to stop hammering a failing dependency; open on error rate, half-open with a single probe.
-- **Cap the response:** read at most `n+1` bytes (`io.LimitReader(body, n+1)`) and reject if more than `n` arrived — `LimitReader(body, n)` returns `EOF` at exactly `n` and cannot distinguish truncation. Always `Close` the body: Go 1.27 auto-drains some unread HTTP/1 responses on Close, but that does not replace explicit closing.
+- **Cap the response:** read at most `n+1` bytes (`io.LimitReader(body, n+1)`) and reject if more than `n` arrived — `LimitReader(body, n)` returns `EOF` at exactly `n` and cannot distinguish truncation. Always `Close` the body. Go 1.27 drains at most 256 KiB / 50 ms of unread HTTP/1 body on `Close` in the background to reuse the connection; that is not a substitute for closing, and it races with an immediate next request (draining yourself to EOF returns the connection synchronously). If you set `MaxIdleConns: 0`, build a client per request, or know a stream is endless, cancel the request context or set `DisableKeepAlives: true` instead.
 - **Propagate the deadline** downstream: `context.WithTimeout(ctx, remaining/2)` when a call fans out, so the parent still has budget to handle the failure.
 
 ## Health endpoints

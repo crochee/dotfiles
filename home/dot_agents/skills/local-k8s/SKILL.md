@@ -3,7 +3,7 @@ name: local-k8s
 description: "Builds a reproducible local Kubernetes loop: a pinned image built with BuildKit, loaded into every node of a multi-node kind cluster, and a working in-cluster TLS chain from a local issuer — each layer proven by a command. Use when standing up a local cluster, building or loading images into kind, installing cert-manager, issuing self-signed or private-CA certificates for local services, or diagnosing pull failures, NotReady nodes, webhook refusals, and image-store failures on a laptop or CI runner. Not for operator or controller authoring (k8s-operator), production cluster provisioning, or Helm chart design. 中文：本地 kind 集群、Docker 镜像构建与导入、cert-manager 与自签证书、拉取失败与网络排障。"
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Local Kubernetes
@@ -32,7 +32,7 @@ Not for: authoring an operator or CRD (`k8s-operator`), production cluster provi
 - `PLATFORM` set to the node architecture (`linux/amd64`, `linux/arm64`).
 - Free host ports if ingress will publish 80/443.
 
-Baseline used here: Docker Engine 29 + buildx, kind v0.33 with Kubernetes 1.37 nodes, cert-manager v1.21, cloud-provider-kind v0.9+ for Ingress. Move the pinned node image and cert-manager manifest together when you upgrade.
+Baseline used here: Docker Engine 29 + buildx, kind v0.33 with Kubernetes 1.37 nodes (default; the 1.38 node image landed on kind main for the next release), cert-manager v1.22, cloud-provider-kind v0.12+ for Ingress. Move the pinned node image and cert-manager manifest together when you upgrade.
 
 ## Workflow
 

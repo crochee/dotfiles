@@ -3,7 +3,7 @@ name: architecture-design
 description: "Produces a decision record and design review: NFR numbers, candidates that lost, failure modes, C4 and Mermaid views. Use when making a structural decision, writing an ADR, or reviewing scalability, consistency, or RPO/RTO. Not for HTTP contracts (api-design), code-level review (golang-dev, rust-dev, python-dev), page flows (frontend-design), or prose critique (technical-writing). 中文：写 ADR、架构设计与评审、NFR、失败模式。"
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Architecture Design
@@ -57,6 +57,7 @@ Repeat steps 2–6 per decision, not per document. One ADR carrying three decisi
 | the question is who calls whom | C4 context plus one interaction table | `C4Context` |
 | the question is what runs where | C4 container | `C4Container` |
 | the question is call order or retries | sequence | `sequenceDiagram` |
+| the question is service/group topology with icons and aligned rows/columns | architecture | `architecture-beta` (Mermaid 12+/13; pin renderer) |
 | the question is record lifecycle | state | `stateDiagram-v2` |
 | the question is entity relationships | entity relationship | `erDiagram` |
 | several services with queues and retries | pattern selection | `references/patterns.md` |
@@ -128,7 +129,7 @@ Placement rules, so two documents never compete for the same truth:
 | [references/adr.md](references/adr.md) | Writing, superseding or reviewing an ADR — anatomy, status lifecycle, context that lets a future reader re-litigate, worked example. |
 | [references/design-review.md](references/design-review.md) | Reviewing a design, assembling the NFR table, RPO/RTO, failure modes, capacity arithmetic or the verdict. |
 | [references/c4.md](references/c4.md) | Choosing a diagram level, or checking that a diagram is honest about ownership and direction. |
-| [references/mermaid.md](references/mermaid.md) | Writing or debugging Mermaid — flowchart, sequence, C4, state and ER syntax, traps, pre-flight check, render command. |
+| [references/mermaid.md](references/mermaid.md) | Writing or debugging Mermaid — flowchart, sequence, C4, architecture, state and ER syntax, traps, pre-flight check, render command, Mermaid 12/13 and mermaid-cli 12 baseline. |
 | [references/patterns.md](references/patterns.md) | Selecting a distributed-system pattern, or defending one that is already in the design. |
 | [assets/adr.template.md](assets/adr.template.md) | Starting an ADR. |
 | [assets/design-review.template.md](assets/design-review.template.md) | Starting a design review. |

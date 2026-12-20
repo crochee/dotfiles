@@ -3,7 +3,7 @@ name: repo-wiki
 description: "Produces a multi-page Markdown wiki under docs/openrepowiki/ with every claim traced to a source file. Use when documenting an unfamiliar repository, onboarding onto a codebase, or refreshing a project wiki. Not for marketing copy, one-page summaries, documentation for code outside the repository, or a single cited note answering one question. 中文：给陌生仓库生成多页 wiki、上手代码库、刷新项目文档。"
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 compatibility: "Requires Python 3.10+."
 ---
 

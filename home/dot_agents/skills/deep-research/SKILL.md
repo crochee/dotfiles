@@ -4,7 +4,7 @@ description: "Produces one written synthesis across several sources, with inline
 license: MIT
 compatibility: "Requires Python 3.11+ for the ledger script (standard library only); needs network access for research sources."
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Deep Research
@@ -137,7 +137,7 @@ python3 tests/run.py
 | [references/research-protocol.md](references/research-protocol.md) | Taking the intake, mapping the aspects, choosing the effort tier, or deciding whether to keep searching. Carries the effort ladder the script reads. |
 | [references/source-quality.md](references/source-quality.md) | Judging a source, setting the quality score, the source family, the freshness status, or the uncertainty label, or writing a locator. |
 | [references/query-playbook.md](references/query-playbook.md) | Writing the seed queries, expanding a branch, reading a repository, or running the adversarial search. |
-| [references/academic-sources.md](references/academic-sources.md) | Searching for papers, following the citation graph, or pulling a paper's metadata. The arXiv and Semantic Scholar recipes and their rate limits. |
+| [references/academic-sources.md](references/academic-sources.md) | Searching for papers, following the citation graph, or pulling a paper's metadata or retraction status. The arXiv, Semantic Scholar, Crossref, PubMed and OpenAlex recipes and their rate limits. |
 | [references/report-template.md](references/report-template.md) | Writing the report, choosing the deliverable shape, or deciding where the file goes. The nine-section contract and the gotchas. |
 | [references/evaluation.md](references/evaluation.md) | Auditing a finished run, reading the lint output, or changing the activation thresholds. The rubric. |
 

@@ -3,7 +3,7 @@ name: python-dev
 description: "Builds Python a reviewer can check: the type gate before the tests, one owning layer per risk, examples that run. Use when writing or reviewing Python at scale; choosing a type checker (ty, pyright, mypy); setting up ruff, pytest, Hypothesis, testcontainers, LLM replay or mutation testing; building a FastAPI/Django/SQLAlchemy service or a pydantic boundary; shipping a uv library or container; or diagnosing type, asyncio, data, performance or security problems. Not for other toolchains or HTTP contract design (api-design). 中文：写/审 Python 大型工程、类型门禁、pytest、FastAPI/Django、SQLAlchemy、uv 打包。"
 license: MIT
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 compatibility: "Examples require Python 3.15; the rules follow the project's `requires-python`."
 ---
 
@@ -125,7 +125,7 @@ runs. Gate the types first, then spend tests where they can actually fail.
 ```console
 uv run ruff check .
 uv run ruff format --check .
-uv run pyright                     # or: uv run ty check — one blocking checker
+uv run pyright                     # or: uv run ty check (or experimental: uv check) — one blocking checker
 uv run pytest -q -m "not integration and not e2e and not probe"
 uv build
 python3 scripts/check.py

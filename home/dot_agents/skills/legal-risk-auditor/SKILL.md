@@ -4,7 +4,7 @@ description: "按中国大陆法律框架审查合同与法律文书,产出结�
 license: MIT
 compatibility: "Requires uv (PEP-723 script runner), Python 3.10+, and network access on first run to resolve python-docx."
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # 法律风险审查官

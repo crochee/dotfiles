@@ -3,7 +3,7 @@ name: rust-dev
 description: "Produces idiomatic, sound Rust that survives review and scales. Use when writing or reviewing Rust; taming Cargo workspaces and compile times; fixing clippy or borrow/lifetime/type errors; building async/Tokio, axum/tonic or SQLx services; profiling memory; auditing unsafe/FFI; designing a test strategy (unit/integration/contract/fuzz/load/chaos) or replaying an LLM integration; or shipping with a compat matrix, smoke gate, canary and rollback. Not for shell/YAML-only CI, non-Rust toolchains, CRD/reconcile semantics (k8s-operator), or code-free conceptual questions. 中文：写/审 Rust、Cargo/编译优化、借用/类型、async/并发、服务/SQLx、性能/内存、安全、unsafe/FFI、测试策略、发布门禁。"
 license: MIT
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
 ---
 
 # Rust Development

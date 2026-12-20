@@ -134,6 +134,7 @@ Delete the framing clause and keep the sentence it introduced. "My honest take" 
 
 - Leave a watched phrase alone inside a quotation, a title, a proper name, or a passage that discusses the phrase rather than uses it.
 - Salutations and sign-offs on a letter or comment predate chatbots. "Hi Anna" and "Thanks" in an email are not residue.
+- A plain "let me know" in an ordinary message or email predates chatbots; only the wrapper around a finished answer ("Let me know if you'd like me to adjust anything") is residue.
 - Mention a previous version only in change logs, release notes and migration guides. In those documents, "was added to replace" is the subject.
 - Keep a source credit the reader can follow, and keep a caveat that changes what the reader should do. Both are content, and so is a list the reader needs: only the sentence announcing the list goes.
 - A deliberate persona is a writer's choice in a personal essay. The pattern is the framing phrase, not the bluntness itself.

@@ -3,7 +3,7 @@ name: de-ai-tone
 description: "Rewrites English or Chinese prose that reads as machine-generated, then proves the result with a rerunnable scan. Detects 44 numbered AI-writing patterns across six cause groups: not-X-but-Y contrasts, one-line closers, staged openers, forced triads, dash chains, hedge stacking, inflated significance, borrowed authority, decorative bold and emoji, chatbot residue, and the rest. Use when a draft, README, release note, report or article sounds like AI, when asked to remove AI flavour, de-slop, humanise, when a Chinese draft needs its AI flavour removed（去掉 AI 味、润色）, or when gating a document before publication. It edits prose only: facts, numbers, qualifiers, code and quotations survive. It is not for refactoring code, translating, answering questions, or reformatting data."
 license: MIT
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # De-AI Tone
@@ -53,7 +53,9 @@ structural editing belongs to `technical-writing`: this is the last pass.
    *Exit criterion:* every flagged pattern number maps to a group you loaded, and its entry is open.
 4. **Rewrite each hit with the playbook.** Work the eight moves in `references/rewrite-playbook.md`
    in order of payoff — delete first, then cut hedges, split, concretise. Each pattern entry names
-   its move. Use the keep/kill table below for every hit that is not an obvious deletion.
+   its move. Use the keep/kill table below for every hit that is not an obvious deletion. Protect
+   direct quotations, identifiers and the writer's declared voice before editing, and honour any
+   explicit length limit; this package never invents details to replace a generic phrase.
    *Exit criterion:* every flagged line has a decision, and every rewrite names the concrete
    replacement — no synonym swap, and swapping `delve into` for `explore` is not a rewrite.
 5. **Rescan, drive to zero or justify what stays, then log it.** Rerun the same command. Each
@@ -63,7 +65,9 @@ structural editing belongs to `technical-writing`: this is the last pass.
    markers written before v2 keep working. Fill the change log from the template: one row per
    change, location, before, after, category (`A1 not-just-x`), reason, precision kept. Then diff
    the numeric tokens and audit the qualifiers — `may`, `must`, `only`, `up to`, `at least`,
-   `不超过` — between original and rewrite.
+   `不超过` — between original and rewrite. Read the rewrite as its own draft too: a new staged
+   fragment, a repeated paragraph shape or a generic reaction is a regression even when the score
+   fell.
    *Exit criterion:* the final scan is recorded, every surviving hit has a reason a reviewer could
    check, and the claims check shows nothing introduced and nothing lost without explanation.
 
@@ -117,9 +121,11 @@ Every mode states the command that produced the score, the input path, and the d
 ## Sources and licences
 
 The pattern table absorbs two MIT-licensed projects: [`blader/humanizer`](https://github.com/blader/humanizer)
-(MIT, © 2025 Siqi Chen) and [`nothing0here/humanizer-zh`](https://github.com/nothing0here/humanizer-zh)
+v5.0.2 (MIT, © 2025 Siqi Chen) and [`nothing0here/humanizer-zh`](https://github.com/nothing0here/humanizer-zh)
 (MIT, © 2026 nothing0here). Their upstream source is Wikipedia ["Signs of AI writing"](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
-(CC BY-SA 4.0), linked here and not copied. The scanner and these documents are MIT licensed.
+(CC BY-SA 4.0), linked here and not copied. The scanner and these documents are MIT licensed. This
+package keeps its stronger surface-only contract: it does not adopt upstream v4's allowance to add
+facts a draft left out.
 
 ## References
 

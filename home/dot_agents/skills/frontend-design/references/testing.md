@@ -71,7 +71,7 @@ The cheapest defect interception a frontend has, and the one most often weakened
 
 - **`strict` plus `noUncheckedIndexedAccess`** removes the two most common runtime `undefined` classes; `exactOptionalPropertyTypes` stops `{ a: undefined }` from passing as `{ a?: T }`.
 - **Type-aware ESLint** (`typescript-eslint` with project service) is what catches `await` on a non-promise, floating promises, and `any` leaking through a generic.
-- **TS 7 (`tsc`, the native compiler)** is the current major; it type-checks far faster, so the "too slow to run on every save" excuse is gone. Pin the compiler per repo; a mixed toolchain produces different diagnostics.
+- **TS 7 (`tsc`, the native compiler; 7.0 stable since July 2026, 7.1 RC as of Dec 2026)** is the current major; it type-checks far faster, so the "too slow to run on every save" excuse is gone. Pin the compiler per repo; a mixed toolchain produces different diagnostics.
 - **CI runs it, not just the editor.** `tsc --noEmit` in the gate; an editor-only check is a suggestion.
 
 ## Unit: pure logic only

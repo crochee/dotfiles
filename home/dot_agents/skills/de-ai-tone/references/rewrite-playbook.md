@@ -157,8 +157,12 @@ Cases where you keep the awkward sentence:
 - **Qualifiers with legal or safety weight.** "Must not be used above 85 °C" keeps its modal.
 - **Error strings, log lines and API names.** Reproduce them byte for byte; they are data, not prose.
 - **Quoted material.** A quoted bad example stays bad. Suppress the line with a marker instead of
-  editing the quote.
+  editing the quote. Protect direct quotations, the writer's declared voice and purposeful dashes
+  before checking; match the writer's sample when there is one.
 - **Enumeration that is genuinely three items.** No collapse.
+- **Length limits.** A word, sentence or paragraph limit set by the writer or format outranks
+  stylistic expansion; compress without dropping facts. This package never adds a fact or concrete
+  detail that the draft left out (upstream humanizer v4 allows that; this package does not).
 
 The marker takes either the category token or the pattern number, and markers written before v2
 keep working:
@@ -197,9 +201,13 @@ rewrite would keep it and say where it came from.
 ## Order of operations
 
 1. Scan and save the baseline output.
-2. Apply moves 1–8 in order across the whole document.
+2. Apply moves 1–8 in order across the whole document. Protect direct quotations and the writer's
+   voice first; leave code, identifiers and data alone.
 3. Rescan. Apply the precision rule to every remaining hit and log the reason.
-4. Diff the numbers: every figure, date, identifier and proper noun in the rewrite appears in the
+4. Read the rewrite as its own draft: staged fragments, repeated paragraph shapes and generic
+   reactions introduced by the edit are regressions even if the score fell. Respect explicit length
+   limits.
+5. Diff the numbers: every figure, date, identifier and proper noun in the rewrite appears in the
    original, and vice versa.
 
 ## When not to act
@@ -209,6 +217,10 @@ Each pattern is a default choice, and a person can make it on purpose.
 - Leave a watched phrase alone inside a quotation, a title, a proper name, or a passage that
   discusses the phrase rather than uses it.
 - Salutations and sign-offs on a letter or a comment predate chatbots.
+- Informal human text — a chat message, a rant, an angry review — keeps its lowercase, fragments,
+  blunt openers and anger; one lone tell is not enough there (chatbot residue excepted), and two
+  unrelated tells make it a rewrite target. A plain "let me know" predates chatbots; only the
+  wrapper around a finished answer is residue.
 - Text written before November 30, 2022 is not AI-written.
 - People who judge by feel do little better than chance, and human writing keeps absorbing AI habits,
   so several tells together are the safeguard.

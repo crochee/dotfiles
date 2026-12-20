@@ -34,7 +34,7 @@ Group B collects the mechanical habits: triads, repeated openings, dashes, stack
 
 **Strength:** *weak alone* — needs company.
 **Watch for:** —; –; ` -- ` used as a dash; 中文里的「——」
-**Problem:** A dash lets the writer skip choosing how two clauses relate, so the model reaches for it everywhere. Hard rule: the final rewrite must not contain em dashes or en dashes unless the writer's own sample uses them; then match the sample's rate. Replace each dash with a period, comma, colon, or parentheses, or rewrite the sentence, and leave dashes inside code blocks, inline code, commands, paths, and URLs alone. The scanner flags a line that carries three or more em dashes.
+**Problem:** A dash lets the writer skip choosing how two clauses relate, so the model reaches for it everywhere. Hard rule: the final rewrite must not contain em dashes or en dashes as clause connectors unless the writer's own sample uses them; then match the sample's rate. Keep en dashes that are part of established notation or numeric ranges (for example `20–25 °C`, `pp. 12–18`), and keep dashes inside code blocks, inline code, commands, paths, and URLs. Replace each rhetorical dash with a period, comma, colon, or parentheses, or rewrite the sentence. The scanner flags a line that carries three or more em dashes.
 **Before:**
 > The new policy — announced without warning — affects thousands of workers. The changes -- long overdue according to critics -- will take effect immediately.
 **After:**
