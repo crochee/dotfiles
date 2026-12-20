@@ -479,3 +479,31 @@ rg -n --no-heading '(skill://|xd://|agent://|\bomp\b|~/\.agents|/home/crochee|Cl
 
 `references/` 一层深，正文用相对路径 `references/<file>.md`；每个 reference 开头一句 <!-- scan: ignore E3 标题里的 references 指章节主题，首行说的是目录层级 -->
 「Load this reference when: …」，并在 `## References` 表里有一行。模板放 `assets/`。
+
+## 8. 变更记录
+
+### 2026-12-20 — 开发技能接入 `mutator`（提交 `4afe599`）
+
+6 个自建开发技能把 `mutator` 定为默认变异测试入口，未改其它技能：
+
+| Skill | 版本 | 改动落点 |
+|---|---|---|
+| `golang-dev` | 2.4.0 → 2.5.0 | `references/testing.md` 的 Testing the tests 节；`SKILL.md` 的 References 描述 |
+| `python-dev` | 2.3.0 → 2.4.0 | `references/testing.md` 的 Mutation testing 节（工具表新增 `mutator` 行）；`SKILL.md` 的 Review Mode 与 Sources |
+| `rust-dev` | 2.6.0 → 2.7.0 | `references/testing.md` 的 Mutation testing 节（`mutator` + `cargo-mutants` 两套变异体）；`SKILL.md` 的 References 描述 |
+| `frontend-design` | 2.3.0 → 2.4.0 | `references/testing.md` 新增 Mutation 节、决策表行、命令表；`SKILL.md` 的 References 描述 |
+| `k8s-operator` | 3.1.0 → 3.2.0 | `references/testing.md` 新增 Mutation: the decision layer 节、决策表行、命令表；`SKILL.md` 的 References 描述 |
+| `agent-engineering` | 1.2.0 → 1.3.0 | `references/evals.md` 新增 Mutation-testing the deterministic parts 节；`SKILL.md` 的 References 描述 |
+
+各技能内统一的口径（均有实测依据，细节写在各自 `references/`）：
+
+- 退出码：`2` = baseline 失败（未记录任何结果）；`3` = 至少一个 mutant 存活；`0` = 全杀**或什么都没跑**（例如覆盖率命令没跑到测试，所有 site 标 uncovered）。
+- `killed` 判据是测试命令失败或超时（10× baseline，下限 2s），**不等于**有断言触发：编译失败（实测 Go 字符串 `+` → `-` 判 KILLED）与卡死都记为 killed。
+- uncovered site 不运行、不计分；score = killed / (killed + survived)。
+- Python 的 baseline 在项目根用项目解释器跑；未安装的 `src/` 布局需在 `--test-command` 里加 `PYTHONPATH=src`（实测 exit 2）。
+- 范围与限制：`mutator` 只做操作符 / 一元 / 布尔 / `0`、`1` 常量变异，不删语句、不改返回值——语句级变异仍留给 `mutmut` / `cargo-mutants` / `gremlins`。
+- `--changed` 只在 git 仓库内可用（仓库外报 `fatal: not a git repository`）。
+
+未纳入：`local-k8s`（纯 shell/YAML，`mutator` 不支持）；`api-design`（不负责测试策略层）；`ub-mode` 是上游第三方技能，按 §1 不改。
+
+验收：6 个技能 `uvx --from skills-ref agentskills validate ~/.agents/skills/<name>` 全过；§7.4 的 `rg` 闸门无新增命中（既有的 `rust-dev/SKILL.md` `llmposter` 行除外）；`chezmoi apply --exclude=scripts` 只部署这 12 个文件，`chezmoi diff` 为 0。
