@@ -1,6 +1,6 @@
 # dotfiles
 
-chezmoi 管理。前提是 git 已配置并加入 GitHub SSH key（dotfiles 与 nvim 插件都走 SSH；macOS 先装 Homebrew）。新机器 clone 到 `~/.dotfiles`，跑 `bash ~/.dotfiles/install/install.sh`（不带参数）。两步系统包管理器：第一步装 git / curl / chezmoi / mise，第二步向 host profile 要 shell，装该方言的包（bash-completion，或 zsh 加其插件）；apt / dnf 缺少 chezmoi 或 mise 时自动回退到 `~/.local/bin` 用户版；然后删掉托管的 rc 和 shell init 文件，`chezmoi init --apply` 重建。其余工具都由 mise 装；apply 时 cron 钩子会在缺 cron 的系统上 sudo 安装 cronie / cron，其余例外只有 ub-mode 的三个闸门 `crapper` / `dryer` / `mutator`，见 `home/dot_agents/skills/README.md`。
+chezmoi 管理。前提是 git 已配置并加入 GitHub SSH key（dotfiles 与 nvim 插件都走 SSH；macOS 先装 Homebrew）。新机器 clone 到 `~/.dotfiles`，跑 `bash ~/.dotfiles/install/install.sh`（不带参数）。两步系统包管理器：第一步装 git / curl / chezmoi / mise 和 node 26 需要的 libatomic（Arch 是 gcc-libs），第二步向 host profile 要 shell，装该方言的包（bash-completion，或 zsh 加其插件）；apt / dnf 缺少 chezmoi 或 mise 时自动回退到 `~/.local/bin` 用户版；然后删掉托管的 rc 和 shell init 文件，`chezmoi init --apply` 重建。其余工具都由 mise 装；apply 时 cron 钩子会在缺 cron 的系统上 sudo 安装 cronie / cron，其余例外只有 ub-mode 的三个闸门 `crapper` / `dryer` / `mutator`，见 `home/dot_agents/skills/README.md`。
 
 ## Host 层
 

@@ -9,7 +9,8 @@ import { isolatedEnv, newTempRoot, removeHostRoots, withoutLocalOverride } from 
 const REPO = join(import.meta.dir, "..");
 const TIMEOUT = 120_000;
 
-const BOOTSTRAP_SET = "pacman -S --needed --noconfirm git curl chezmoi mise";
+// gcc-libs: node 26 from mise links libatomic.so.1, absent from Arch's base set.
+const BOOTSTRAP_SET = "pacman -S --needed --noconfirm git curl chezmoi mise gcc-libs";
 const BASH = "pacman -S --needed --noconfirm bash-completion";
 // macOS ships zsh and these cases do not run there: every zsh case installs zsh
 // itself along with the plugins.

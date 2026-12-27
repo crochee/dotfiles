@@ -1,7 +1,7 @@
 #!/bin/sh
 # chezmoi bootstrap. Usage: bash ~/.dotfiles/install/install.sh (no args: it
 # wipes the managed rc and shell init). Package-manager first, in two steps: the
-# bootstrap set (git curl chezmoi mise), then the packages of the shell the
+# bootstrap set (git curl chezmoi mise + node's libatomic runtime), then the packages of the shell the
 # `host` partial reports. No other script installs a tool through the package
 # manager: cron's daemon aside, every tool is mise's or uv's.
 set -e
@@ -105,7 +105,7 @@ case "$(uname -s)" in
             pm="brew"
             pm_bindir="/home/linuxbrew/.linuxbrew/bin"
         else
-            printf '\n未检测到受支持的包管理器 (pacman / apt-get / dnf / brew). 手动装好下面两组, 再重跑本脚本:\n\n  第一组 — bootstrap:\n    Arch:          sudo pacman -S --needed git curl chezmoi mise\n    Debian/Ubuntu: sudo apt install git curl chezmoi mise\n    Fedora/RHEL:   sudo dnf install git curl chezmoi mise\n    macOS:         brew install git chezmoi mise\n\n  第二组 — shell 方言包, 哪一组看 host profile 报的 shell (装完第一组后问它):\n    chezmoi execute-template --source ~/.dotfiles %s\n    bash → bash-completion\n    zsh  → zsh-autosuggestions zsh-syntax-highlighting zsh-history-substring-search, 外加 zsh 本身 (macOS 自带, 不装)\n\n' "'{{ template \"host\" . }}{{ .host.shell }}'" >&2
+            printf '\n未检测到受支持的包管理器 (pacman / apt-get / dnf / brew). 手动装好下面两组, 再重跑本脚本:\n\n  第一组 — bootstrap:\n    Arch:          sudo pacman -S --needed git curl chezmoi mise gcc-libs\n    Debian/Ubuntu: sudo apt install git curl chezmoi mise libatomic1\n    Fedora/RHEL:   sudo dnf install git curl chezmoi mise libatomic\n    macOS:         brew install git chezmoi mise\n\n  第二组 — shell 方言包, 哪一组看 host profile 报的 shell (装完第一组后问它):\n    chezmoi execute-template --source ~/.dotfiles %s\n    bash → bash-completion\n    zsh  → zsh-autosuggestions zsh-syntax-highlighting zsh-history-substring-search, 外加 zsh 本身 (macOS 自带, 不装)\n\n' "'{{ template \"host\" . }}{{ .host.shell }}'" >&2
             exit 1
         fi
         ;;
@@ -117,18 +117,18 @@ say "package manager: ${pm} (bindir ${pm_bindir})"
 say "1/2 ${pm}: bootstrap set — git curl chezmoi mise"
 case "$pm" in
     pacman)
-        as_root pacman -S --needed --noconfirm git curl chezmoi mise \
+        as_root pacman -S --needed --noconfirm git curl chezmoi mise gcc-libs \
             || die "pacman 安装失败. 手动执行:
-  sudo pacman -S --needed --noconfirm git curl chezmoi mise
+  sudo pacman -S --needed --noconfirm git curl chezmoi mise gcc-libs
   (若报依赖冲突 — 例如 curl 要 openssl 4: Arch 不允许部分升级, 先 sudo pacman -Syu 再重跑本脚本)"
         ;;
     apt)
         as_root apt-get update \
             || die "apt-get update 失败. 手动执行:
   sudo apt-get update"
-        as_root apt-get install -y git curl \
+        as_root apt-get install -y git curl libatomic1 \
             || die "apt-get install 失败. 手动执行:
-  sudo apt-get install -y git curl"
+  sudo apt-get install -y git curl libatomic1"
         if ! as_root apt-get install -y chezmoi; then
             say "apt 没有 chezmoi; 安装用户版到 ~/.local/bin"
             install_chezmoi_user >/dev/null || die "chezmoi 安装失败. 手动执行:
@@ -150,9 +150,9 @@ case "$pm" in
         fi
         ;;
     dnf)
-        as_root dnf install -y git curl \
+        as_root dnf install -y git curl libatomic \
             || die "dnf install 失败. 手动执行:
-  sudo dnf install -y git curl"
+  sudo dnf install -y git curl libatomic"
         if ! as_root dnf install -y chezmoi; then
             say "dnf 没有 chezmoi; 安装用户版到 ~/.local/bin"
             install_chezmoi_user >/dev/null || die "chezmoi 安装失败. 手动执行:
