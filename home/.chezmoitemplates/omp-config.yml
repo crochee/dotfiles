@@ -18,7 +18,7 @@ modelRoles:
 
 retry:
   # Only quota exhaustion may leave the default model. The built-in cooldown
-  # revert and the 5-hour window switch both return to it.
+  # revert returns to it.
   fallbackOn: usage-limit
   fallbackRevertPolicy: cooldown-expiry
   fallbackChains:

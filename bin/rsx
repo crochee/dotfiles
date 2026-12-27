@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# rsx — WSL → Windows rsync. Rewrites the first WSL-internal path to UNC.
-# Windows user: $RSYNC_CMD > $WINUSER > ask Windows > $USER.
+# rsx — WSL → Windows rsync: rewrites the first WSL-internal path to UNC.
 set -e
 
 if [ -z "${RSYNC_CMD:-}" ]; then

@@ -1,10 +1,8 @@
 /**
- * Panel chrome for the workbench and editor surfaces.
- *
- * Every row is built here so the two surfaces share one geometry: a rounded
- * frame, an optional two-column split, and ANSI-aware padding. Glyphs and
- * colors come from the live theme, so the panel follows the user's preset
- * (including the ASCII preset, which has no box-drawing characters).
+ * Panel chrome for the workbench: a rounded frame, an optional two-column
+ * split, and ANSI-aware padding. Glyphs and colors come from the live theme,
+ * so the panel follows the user's preset (including the ASCII preset, which
+ * has no box-drawing characters).
  */
 import type { ExtensionTheme } from "@oh-my-pi/pi-coding-agent";
 import { replaceTabs, truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
@@ -18,7 +16,7 @@ export function splitBodyWidth(width: number, leftWidth: number): number {
 }
 
 /** 0-based column of the divider between the two split columns. */
-export function splitDividerCol(leftWidth: number): number {
+function splitDividerCol(leftWidth: number): number {
 	return leftWidth + 3;
 }
 
@@ -29,7 +27,7 @@ export function fit(text: string, width: number): string {
 }
 
 /** Right-pad to exactly `width` cells, truncating when the text is wider. */
-export function padTo(text: string, width: number): string {
+function padTo(text: string, width: number): string {
 	if (width <= 0) return "";
 	const w = visibleWidth(text);
 	if (w > width) return truncate(text, width);

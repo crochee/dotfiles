@@ -1,15 +1,9 @@
 #!/bin/sh
-# chezmoi bootstrap. Usage: bash ~/.dotfiles/install/install.sh (no args).
-# Refuses any arg: this script unconditionally wipes managed rc + shell init.
-# PM-first: detects pacman / apt / brew and installs the bootstrap-pre set
-# (git, curl, chezmoi, mise) + shell completion through it. Everything else is
-# mise-managed (home/dot_config/mise/config.toml). A PM failure is fatal — the
-# equivalent manual command is printed; nothing is curl-installed behind your
-# back.
-# chezmoi resolution (after the PM step): $CHEZMOI → PATH → ~/.local/bin →
-# curl install to ~/.local/bin. That last path is the only curl fallback: it
-# fires when no chezmoi exists at all, or when the PM copy is older than
-# .chezmoiversion — the newer copy then deliberately shadows the PM one.
+# chezmoi bootstrap. Usage: bash ~/.dotfiles/install/install.sh (no args: it
+# wipes the managed rc and shell init). Package-manager first, in two steps: the
+# bootstrap set (git curl chezmoi mise), then the packages of the shell the
+# `host` partial reports. No other script installs a tool through the package
+# manager: cron's daemon aside, every tool is mise's or uv's.
 set -e
 
 if [ "$#" -ne 0 ]; then
@@ -24,8 +18,6 @@ die() {
     exit 1
 }
 
-# Run a command as root: root → as-is, otherwise sudo (which must exist).
-# Propagates the command's exit status.
 as_root() {
     if [ "$(id -u)" = "0" ]; then
         "$@" || return $?
@@ -41,32 +33,41 @@ install_chezmoi_user() {
     mkdir -p "${bin_dir}"
     command -v curl >/dev/null 2>&1 ||
         die "curl 不在 PATH, 装不了 chezmoi."
-    curl -fsLS https://get.chezmoi.io | sh -s -- -b "${bin_dir}"
+    curl -fsLS https://get.chezmoi.io | sh -s -- -b "${bin_dir}" || return $?
+    [ -x "${bin_dir}/chezmoi" ] || die "chezmoi 安装脚本未产出 ${bin_dir}/chezmoi"
     printf '%s' "${bin_dir}/chezmoi"
 }
 
+install_mise_user() {
+    bin_dir="${HOME}/.local/bin"
+    mkdir -p "${bin_dir}"
+    command -v curl >/dev/null 2>&1 ||
+        die "curl 不在 PATH, 装不了 mise."
+    curl -fsSL https://mise.run | MISE_INSTALL_PATH="${bin_dir}/mise" sh || return $?
+    [ -x "${bin_dir}/mise" ] || die "mise 安装脚本未产出 ${bin_dir}/mise"
+    printf '%s' "${bin_dir}/mise"
+}
+
+version_lt() {
+    _v1=$1
+    _v2=$2
+    _v1_maj=${_v1%%.*}
+    _v1_rest=${_v1#*.}
+    _v1_min=${_v1_rest%%.*}
+    _v1_pat=${_v1_rest#*.}
+    _v2_maj=${_v2%%.*}
+    _v2_rest=${_v2#*.}
+    _v2_min=${_v2_rest%%.*}
+    _v2_pat=${_v2_rest#*.}
+    if [ "${_v1_maj:-0}" -lt "${_v2_maj:-0}" ]; then return 0; fi
+    if [ "${_v1_maj:-0}" -gt "${_v2_maj:-0}" ]; then return 1; fi
+    if [ "${_v1_min:-0}" -lt "${_v2_min:-0}" ]; then return 0; fi
+    if [ "${_v1_min:-0}" -gt "${_v2_min:-0}" ]; then return 1; fi
+    if [ "${_v1_pat:-0}" -lt "${_v2_pat:-0}" ]; then return 0; fi
+    return 1
+}
+
 repo="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-
-# Shell dialect: .chezmoidata/local.yaml overrides defaults.yaml; empty = OS
-# default (linux→bash, darwin→zsh). A commented-out line never matches.
-_shell_value() {
-    [ -f "$1" ] || return 0
-    sed -n 's/^chezmoi_shell:[[:space:]]*//p' "$1" 2>/dev/null | head -1 |
-        sed -e 's/[[:space:]]*#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-            -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
-}
-
-dotfiles_shell() {
-    _ds="$(_shell_value "${repo}/home/.chezmoidata/local.yaml")"
-    [ -n "$_ds" ] || _ds="$(_shell_value "${repo}/home/.chezmoidata/defaults.yaml")"
-    if [ -n "$_ds" ]; then
-        printf '%s' "$_ds"
-    elif [ "$(uname -s)" = "Darwin" ]; then
-        printf '%s' "zsh"
-    else
-        printf '%s' "bash"
-    fi
-}
 
 # ---- package manager ------------------------------------------------------
 pm=""
@@ -95,79 +96,88 @@ case "$(uname -s)" in
         elif command -v apt-get >/dev/null 2>&1; then
             pm="apt"
             pm_bindir="/usr/bin"
+        elif command -v dnf >/dev/null 2>&1; then
+            pm="dnf"
+            pm_bindir="/usr/bin"
         elif [ -x "/home/linuxbrew/.linuxbrew/bin/brew" ]; then
             # shellcheck disable=SC1090
             eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv 2>/dev/null)"
             pm="brew"
             pm_bindir="/home/linuxbrew/.linuxbrew/bin"
         else
-            printf '\n未检测到受支持的包管理器 (pacman / apt-get / brew). 手动装好下面这组, 再重跑本脚本:\n\n  Arch:          sudo pacman -S --needed git curl chezmoi mise bash-completion\n  Debian/Ubuntu: sudo apt install git curl chezmoi\n                 # mise 不在默认源: sudo apt install extrepo && sudo extrepo enable mise && sudo apt update && sudo apt install mise\n  Fedora/RHEL:   sudo dnf install git curl chezmoi\n  macOS:         brew install git chezmoi mise\n\n' >&2
+            printf '\n未检测到受支持的包管理器 (pacman / apt-get / dnf / brew). 手动装好下面两组, 再重跑本脚本:\n\n  第一组 — bootstrap:\n    Arch:          sudo pacman -S --needed git curl chezmoi mise\n    Debian/Ubuntu: sudo apt install git curl chezmoi mise\n    Fedora/RHEL:   sudo dnf install git curl chezmoi mise\n    macOS:         brew install git chezmoi mise\n\n  第二组 — shell 方言包, 哪一组看 host profile 报的 shell (装完第一组后问它):\n    chezmoi execute-template --source ~/.dotfiles %s\n    bash → bash-completion\n    zsh  → zsh-autosuggestions zsh-syntax-highlighting zsh-history-substring-search, 外加 zsh 本身 (macOS 自带, 不装)\n\n' "'{{ template \"host\" . }}{{ .host.shell }}'" >&2
             exit 1
         fi
         ;;
 esac
 
-# Shell-completion / plugin packages, by dialect + OS.
-base_pkgs=""
-case "$(dotfiles_shell)" in
-    bash)
-        base_pkgs="bash-completion"
-        ;;
-    zsh)
-        base_pkgs="zsh-autosuggestions zsh-syntax-highlighting zsh-history-substring-search"
-        [ "$(uname -s)" = "Darwin" ] || base_pkgs="${base_pkgs} zsh"
-        ;;
-esac
-
 say "package manager: ${pm} (bindir ${pm_bindir})"
 
+# ---- PM step 1: the bootstrap set -----------------------------------------
+say "1/2 ${pm}: bootstrap set — git curl chezmoi mise"
 case "$pm" in
     pacman)
-        # shellcheck disable=SC2086  # intentional word-split: ${base_pkgs} is a package list.
-        as_root pacman -S --needed --noconfirm git curl chezmoi mise ${base_pkgs} \
+        as_root pacman -S --needed --noconfirm git curl chezmoi mise \
             || die "pacman 安装失败. 手动执行:
-  sudo pacman -S --needed --noconfirm git curl chezmoi mise ${base_pkgs}
+  sudo pacman -S --needed --noconfirm git curl chezmoi mise
   (若报依赖冲突 — 例如 curl 要 openssl 4: Arch 不允许部分升级, 先 sudo pacman -Syu 再重跑本脚本)"
         ;;
     apt)
-        # shellcheck disable=SC2086  # intentional word-split: ${base_pkgs} is a package list.
-        as_root apt-get install -y git curl ${base_pkgs} \
+        as_root apt-get update \
+            || die "apt-get update 失败. 手动执行:
+  sudo apt-get update"
+        as_root apt-get install -y git curl \
             || die "apt-get install 失败. 手动执行:
-  sudo apt-get install -y git curl ${base_pkgs}"
-        as_root apt-get install -y chezmoi \
-            || die "chezmoi 装不上 — Ubuntu 默认源没有 chezmoi. 二选一 (装完重跑本脚本):
-  1) 官方 release .deb: https://github.com/twpayne/chezmoi/releases/latest
-  2) curl 安装脚本 (装到 ~/.local/bin):
-     curl -fsLS https://get.chezmoi.io | sh -s -- -b \"\$HOME/.local/bin\""
-        if [ -x "${pm_bindir}/mise" ]; then
-            say "mise already installed: ${pm_bindir}/mise"
+  sudo apt-get install -y git curl"
+        if ! as_root apt-get install -y chezmoi; then
+            say "apt 没有 chezmoi; 安装用户版到 ~/.local/bin"
+            install_chezmoi_user >/dev/null || die "chezmoi 安装失败. 手动执行:
+  curl -fsLS https://get.chezmoi.io | sh -s -- -b \"\$HOME/.local/bin\""
+        fi
+        if [ -x "${pm_bindir}/mise" ] || [ -x "${HOME}/.local/bin/mise" ]; then
+            say "mise already installed"
         else
-            as_root apt-get install -y extrepo \
-                || die "extrepo 装不上 (Debian < 11 / Ubuntu < 22.04 没有). 手动装 mise:
+            if as_root apt-get install -y extrepo &&
+               as_root extrepo enable mise &&
+               as_root apt-get update &&
+               as_root apt-get install -y mise; then
+                :
+            else
+                say "apt/extrepo 没有 mise; 安装用户版到 ~/.local/bin"
+                install_mise_user >/dev/null || die "mise 安装失败. 手动执行:
   curl -fsSL https://mise.run | sh"
-            as_root extrepo enable mise \
-                || die "extrepo enable mise 失败. 手动装 mise:
-  curl -fsSL https://mise.run | sh"
-            as_root apt-get update \
-                || die "apt-get update 失败. 手动装 mise:
-  curl -fsSL https://mise.run | sh"
-            as_root apt-get install -y mise \
-                || die "mise 装不上. 手动装 mise:
+            fi
+        fi
+        ;;
+    dnf)
+        as_root dnf install -y git curl \
+            || die "dnf install 失败. 手动执行:
+  sudo dnf install -y git curl"
+        if ! as_root dnf install -y chezmoi; then
+            say "dnf 没有 chezmoi; 安装用户版到 ~/.local/bin"
+            install_chezmoi_user >/dev/null || die "chezmoi 安装失败. 手动执行:
+  curl -fsLS https://get.chezmoi.io | sh -s -- -b \"\$HOME/.local/bin\""
+        fi
+        if [ -x "${pm_bindir}/mise" ] || [ -x "${HOME}/.local/bin/mise" ]; then
+            say "mise already installed"
+        elif as_root dnf install -y mise; then
+            :
+        else
+            say "dnf 没有 mise; 安装用户版到 ~/.local/bin"
+            install_mise_user >/dev/null || die "mise 安装失败. 手动执行:
   curl -fsSL https://mise.run | sh"
         fi
         ;;
     brew)
         if [ "$(uname -s)" = "Darwin" ]; then
             # macOS ships curl; brew curl would drag openssl & friends in.
-            # shellcheck disable=SC2086  # intentional word-split: ${base_pkgs} is a package list.
-            brew install git chezmoi mise ${base_pkgs} \
+            brew install git chezmoi mise \
                 || die "brew install 失败. 手动执行:
-  brew install git chezmoi mise ${base_pkgs}"
+  brew install git chezmoi mise"
         else
-            # shellcheck disable=SC2086  # intentional word-split: ${base_pkgs} is a package list.
-            brew install git curl chezmoi mise ${base_pkgs} \
+            brew install git curl chezmoi mise \
                 || die "brew install 失败. 手动执行:
-  brew install git curl chezmoi mise ${base_pkgs}"
+  brew install git curl chezmoi mise"
         fi
         ;;
 esac
@@ -196,6 +206,9 @@ fi
 hash -r 2>/dev/null || true
 
 # ---- chezmoi resolution (PM step already put one on PATH) ----------------
+# The curl copy in ~/.local/bin is the only curl install: it appears when no
+# chezmoi exists, or when the one found is older than .chezmoiversion, and it
+# then shadows the PM copy on purpose.
 if [ -n "${CHEZMOI:-}" ] && [ -x "${CHEZMOI}" ]; then
     chezmoi="${CHEZMOI}"
 elif command -v chezmoi >/dev/null 2>&1; then
@@ -207,18 +220,53 @@ else
 fi
 
 _srcroot="$(sed -n '1p' "${repo}/.chezmoiroot" 2>/dev/null)"
-_cv="$("${chezmoi}" --version 2>/dev/null | sed -n 's/.*version v\([0-9]*\)\.\([0-9]*\)\..*/\1 \2/p' | head -1)"
-_nv="$(sed -n 's/^\([0-9]*\)\.\([0-9]*\)\..*/\1 \2/p' "${repo}/${_srcroot:-.}/.chezmoiversion" 2>/dev/null | head -1)"
-if [ -n "${_cv}" ] && [ -n "${_nv}" ]; then
-    # shellcheck disable=SC2086
-    set -- ${_cv}; _cmaj=$1; _cmin=$2
-    # shellcheck disable=SC2086
-    set -- ${_nv}; _nmaj=$1; _nmin=$2
-    if [ "${_cmaj}" -lt "${_nmaj}" ] || { [ "${_cmaj}" -eq "${_nmaj}" ] && [ "${_cmin}" -lt "${_nmin}" ]; }; then
-        echo "chezmoi ${_cmaj}.${_cmin} older than required ${_nmaj}.${_nmin}; installing current into ~/.local/bin" >&2
-        chezmoi="$(install_chezmoi_user)"
-    fi
+_cv="$("${chezmoi}" --version 2>/dev/null | sed -n 's/.*version v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1)"
+_nv="$(sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' "${repo}/${_srcroot:-.}/.chezmoiversion" 2>/dev/null | head -1)"
+if [ -n "${_cv}" ] && [ -n "${_nv}" ] && version_lt "${_cv}" "${_nv}"; then
+    echo "chezmoi ${_cv} older than required ${_nv}; installing current into ~/.local/bin" >&2
+    chezmoi="$(install_chezmoi_user)"
 fi
+
+# ---- PM step 2: the dialect packages, for the profile's shell -------------
+# The `host` partial (home/.chezmoitemplates/host) owns the dialect rule, so the
+# script asks chezmoi for it instead of reading the YAML itself.
+dialect="$("${chezmoi}" execute-template --source "${repo}" '{{ template "host" . }}{{ .host.shell }}')" ||
+    die "chezmoi 报不出 host profile 的 shell — 见上面它的报错; 多半是 .chezmoidata/local.yaml 里 chezmoi_host / chezmoi_shell 的值写错了, 改正后重跑本脚本."
+
+case "${dialect}" in
+    bash)
+        set -- bash-completion
+        ;;
+    zsh)
+        set -- zsh-autosuggestions zsh-syntax-highlighting zsh-history-substring-search
+        # zsh itself follows the OS, not the profile: macOS ships it.
+        [ "$(uname -s)" = "Darwin" ] || set -- "$@" zsh
+        ;;
+esac
+
+say "2/2 ${pm}: ${dialect} packages — $*"
+case "$pm" in
+    pacman)
+        as_root pacman -S --needed --noconfirm "$@" \
+            || die "pacman 安装 ${dialect} 包失败. 手动执行:
+  sudo pacman -S --needed --noconfirm $*"
+        ;;
+    apt)
+        as_root apt-get install -y "$@" \
+            || die "apt-get 安装 ${dialect} 包失败. 手动执行:
+  sudo apt-get install -y $*"
+        ;;
+    dnf)
+        as_root dnf install -y "$@" \
+            || die "dnf 安装 ${dialect} 包失败. 手动执行:
+  sudo dnf install -y $*"
+        ;;
+    brew)
+        brew install "$@" \
+            || die "brew 安装 ${dialect} 包失败. 手动执行:
+  brew install $*"
+        ;;
+esac
 
 # .chezmoiignore un-manages off-dialect files but doesn't delete them; a dialect flip
 # would leave stale rc + shell init. Clear; init --apply regenerates.
@@ -248,34 +296,71 @@ if [ ! -f "${_local_yaml}" ]; then
     ( umask 077 && printf '# .chezmoidata/local.yaml — 本机覆盖 + secrets (gitignored, 0600).\n' >"${_local_yaml}" )
 fi
 if [ -f "${_local_yaml}" ]; then
-    _needs_write=0
-    for _k in name email github_user; do
-        if ! grep -qE "^${_k}:" "${_local_yaml}" 2>/dev/null; then
-            _needs_write=$((_needs_write + 1))
-        fi
-    done
-    if [ "${_needs_write}" -gt 0 ]; then
+    chmod 600 "${_local_yaml}" 2>/dev/null || true
+    _need_name=0 _need_email=0 _need_github=0
+    grep -qE '^name:' "${_local_yaml}" 2>/dev/null || _need_name=1
+    grep -qE '^email:' "${_local_yaml}" 2>/dev/null || _need_email=1
+    grep -qE '^github_user:' "${_local_yaml}" 2>/dev/null || _need_github=1
+    if [ "${_need_name}" = 1 ] || [ "${_need_email}" = 1 ] || [ "${_need_github}" = 1 ]; then
         _name="" _email="" _github=""
         if command -v git >/dev/null 2>&1; then
-            _name=$(git config --global --get --default "" user.name)
-            _email=$(git config --global --get --default "" user.email)
-            _github=$(git config --global --get --default "" github.user)
+            if [ "${_need_name}" = 1 ]; then
+                _name=$(git config --global --get --default "" user.name)
+            fi
+            if [ "${_need_email}" = 1 ]; then
+                _email=$(git config --global --get --default "" user.email)
+            fi
+            if [ "${_need_github}" = 1 ]; then
+                _github=$(git config --global --get --default "" github.user)
+            fi
         fi
         if [ -t 0 ]; then
-            [ -z "${_name}" ]   && { printf 'git user.name: ' >&2;   IFS= read -r _name;   }
-            [ -z "${_email}" ]  && { printf 'git user.email: ' >&2;  IFS= read -r _email;  }
-            [ -z "${_github}" ] && { printf 'GitHub username (blank to omit): ' >&2; IFS= read -r _github; }
+            if [ "${_need_name}" = 1 ] && [ -z "${_name}" ]; then
+                printf 'git user.name: ' >&2; IFS= read -r _name
+            fi
+            if [ "${_need_email}" = 1 ] && [ -z "${_email}" ]; then
+                printf 'git user.email: ' >&2; IFS= read -r _email
+            fi
+            if [ "${_need_github}" = 1 ] && [ -z "${_github}" ]; then
+                printf 'GitHub username (blank to omit): ' >&2; IFS= read -r _github
+            fi
         fi
         _yq() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
         _filled=0
-        [ -z "${_name}" ]   || { printf '\nname: "%s"\n'      "$(_yq "${_name}")"   >> "${_local_yaml}"; _filled=$((_filled + 1)); }
-        [ -z "${_email}" ]  || { printf 'email: "%s"\n'       "$(_yq "${_email}")"  >> "${_local_yaml}"; _filled=$((_filled + 1)); }
-        [ -z "${_github}" ] || { printf 'github_user: "%s"\n' "$(_yq "${_github}")" >> "${_local_yaml}"; _filled=$((_filled + 1)); }
-        if [ "${_filled}" -lt "${_needs_write}" ]; then
-            printf 'WARN: git identity 缺 %d 键 (name/email/github_user); Fix: 在 %s 显式补.\n' "$((_needs_write - _filled))" "${_local_yaml}" >&2
+        _needs=0
+        if [ "${_need_name}" = 1 ]; then
+            _needs=$((_needs + 1))
+            if [ -n "${_name}" ]; then
+                printf '\nname: "%s"\n' "$(_yq "${_name}")" >> "${_local_yaml}"
+                _filled=$((_filled + 1))
+            fi
+        fi
+        if [ "${_need_email}" = 1 ]; then
+            _needs=$((_needs + 1))
+            if [ -n "${_email}" ]; then
+                printf 'email: "%s"\n' "$(_yq "${_email}")" >> "${_local_yaml}"
+                _filled=$((_filled + 1))
+            fi
+        fi
+        if [ "${_need_github}" = 1 ]; then
+            _needs=$((_needs + 1))
+            if [ -n "${_github}" ]; then
+                printf 'github_user: "%s"\n' "$(_yq "${_github}")" >> "${_local_yaml}"
+                _filled=$((_filled + 1))
+            fi
+        fi
+        if [ "${_filled}" -lt "${_needs}" ]; then
+            printf 'WARN: git identity 缺 %d 键 (name/email/github_user); Fix: 在 %s 显式补.\n' "$((_needs - _filled))" "${_local_yaml}" >&2
         fi
     fi
 fi
-unset _needs_write _name _email _github _local_yaml
+unset _need_name _need_email _need_github _needs _filled _name _email _github _local_yaml
+
+_ssh_key="${HOME}/.ssh/id_ed25519.pub"
+if [ ! -f "${_ssh_key}" ]; then
+    printf 'WARN: 缺 %s — git 签名和 nvim 的 SSH 插件克隆需要它。生成:\n  ssh-keygen -t ed25519 -C "%s"\n  ssh-add ~/.ssh/id_ed25519\n  并把 %s 加入 GitHub SSH keys.\n' \
+        "${_ssh_key}" "${USER:-you}@$(hostname 2>/dev/null || printf localhost)" "${_ssh_key}" >&2
+fi
+unset _ssh_key
 
 exec "${chezmoi}" init --apply --source "${repo}"

@@ -2,6 +2,7 @@ return {
 	{
 		"mfussenegger/nvim-dap",
 		dependencies = {
+			"leoluz/nvim-dap-go",
 			"theHamsta/nvim-dap-virtual-text",
 			"rcarriga/nvim-dap-ui",
 			"nvim-neotest/nvim-nio",
@@ -16,9 +17,8 @@ return {
 					require("dap").terminate()
 					require("dap.repl").close()
 					require("dapui").close()
-					require("dap").clear_breakpoints()
 				end,
-				desc = "DAP terminate all",
+				desc = "DAP terminate",
 			},
 			{ "<leader>dt", function() require("dap").toggle_breakpoint() end, desc = "DAP toggle breakpoint" },
 			{ "<leader>dn", function() require("dap").step_over() end, desc = "DAP step over" },
@@ -36,20 +36,77 @@ return {
 				desc = "DAP evaluate expression",
 			},
 			{ "<leader>df", function() require("dapui").float_element() end, desc = "DAP float element" },
+			{ "<leader>du", function() require("dapui").toggle() end, desc = "DAP toggle UI" },
+			{ "<leader>dgt", function() require("dap-go").debug_test() end, desc = "Debug go test" },
+			{ "<leader>dgl", function() require("dap-go").debug_last_test() end, desc = "Debug last go test" },
 		},
 		config = function()
 			local dap = require("dap")
 
-			-- adapters / configurations: lua/dap/{adapters,configurations}/
 			dap.adapters.codelldb = require("dap.adapters.codelldb")
-			dap.adapters.delve = require("dap.adapters.delve")
 			local llvm = require("dap.configurations.llvm")
 			dap.configurations.c = llvm.c
 			dap.configurations.cpp = llvm.cpp
 			dap.configurations.rust = llvm.rust
-			dap.configurations.go = require("dap.configurations.go")
+			require("dap-go").setup()
 
-			-- 虚拟文本 + 断点图标
+			local mason_bin = vim.fn.stdpath("data") .. "/mason/bin/"
+			dap.adapters.python = {
+				type = "executable",
+				command = mason_bin .. "debugpy-adapter",
+				args = {},
+			}
+			dap.configurations.python = {
+				{
+					type = "python",
+					request = "launch",
+					name = "Launch file",
+					program = "${file}",
+					pythonPath = function()
+						local cwd = vim.fn.getcwd()
+						for _, venv in ipairs({ "venv", ".venv" }) do
+							local p = cwd .. "/" .. venv .. "/bin/python"
+							if vim.fn.executable(p) == 1 then
+								return p
+							end
+						end
+						return vim.fn.exepath("python3") ~= "" and vim.fn.exepath("python3") or "python3"
+					end,
+					cwd = "${workspaceFolder}",
+				},
+			}
+
+			dap.adapters["pwa-node"] = {
+				type = "server",
+				host = "localhost",
+				port = "${port}",
+				executable = {
+					command = mason_bin .. "js-debug-adapter",
+					args = { "${port}" },
+				},
+			}
+			local js_configs = {
+				{
+					type = "pwa-node",
+					request = "launch",
+					name = "Launch file",
+					program = "${file}",
+					cwd = "${workspaceFolder}",
+					sourceMaps = true,
+					skipFiles = { "<node_internals>/**" },
+				},
+				{
+					type = "pwa-node",
+					request = "attach",
+					name = "Attach to process",
+					processId = require("dap.utils").pick_process,
+					cwd = "${workspaceFolder}",
+				},
+			}
+			for _, ft in ipairs({ "javascript", "typescript", "javascriptreact", "typescriptreact" }) do
+				dap.configurations[ft] = js_configs
+			end
+
 			require("nvim-dap-virtual-text").setup({ commented = true })
 			vim.fn.sign_define("DapBreakpoint", { text = ">", texthl = "DiagnosticError" })
 			vim.fn.sign_define("DapBreakpointCondition", { text = "?", texthl = "DiagnosticError" })
@@ -57,7 +114,6 @@ return {
 			vim.fn.sign_define("DapStopped", { text = ">", texthl = "Constant", linehl = "debugPC" })
 			vim.fn.sign_define("DapBreakpointRejected", { text = "X" })
 
-			-- dapui：调试会话开始/结束自动开关
 			local dapui = require("dapui")
 			dapui.setup({
 				icons = { expanded = "v", collapsed = ">", current_frame = ">" },
@@ -113,18 +169,6 @@ return {
 			dap.listeners.before.event_exited.dapui_config = function()
 				dapui.close()
 			end
-		end,
-	},
-	{
-		"leoluz/nvim-dap-go",
-		ft = "go",
-		dependencies = { "mfussenegger/nvim-dap" },
-		keys = {
-			{ "<leader>dgt", function() require("dap-go").debug_test() end, desc = "Debug go test" },
-			{ "<leader>dgl", function() require("dap-go").debug_last_test() end, desc = "Debug last go test" },
-		},
-		config = function()
-			require("dap-go").setup()
 		end,
 	},
 }

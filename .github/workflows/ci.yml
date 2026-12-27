@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install test prerequisites with Homebrew
+        run: brew install bun chezmoi
+      - name: Verify host detection on real macOS
+        run: |
+          got="$(chezmoi execute-template --source "$GITHUB_WORKSPACE" '{{ template "host" . }}{{ .host.kind }} / {{ .host.shell }}')"
+          echo "host: $got"
+          [ "$got" = "mac / zsh" ]
+      - name: Run tests
+        run: bun test

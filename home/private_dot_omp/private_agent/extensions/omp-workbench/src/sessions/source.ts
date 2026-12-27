@@ -1,5 +1,5 @@
 /**
- * Session discovery for the workbench and the sessions page.
+ * Session discovery for the workbench.
  *
  * Two scopes: the current project's bucket and every project on the machine.
  * The listing calls omp's own session scanner, so titles, lifecycle status,

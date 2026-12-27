@@ -1,5 +1,4 @@
 return {
-	-- mini.pairs: auto-close brackets/quotes
 	{
 		"echasnovski/mini.pairs",
 		event = "InsertEnter",
@@ -15,7 +14,6 @@ return {
 			},
 		},
 	},
-	-- mini.surround: add/delete/replace surroundings
 	{
 		"echasnovski/mini.surround",
 		event = "VeryLazy",
@@ -31,24 +29,17 @@ return {
 			},
 		},
 	},
-	-- mini.ai: extended text-objects
 	{
 		"echasnovski/mini.ai",
 		event = "VeryLazy",
-	},
-	-- mini.comment: comment toggling (replaces Comment.nvim)
-	{
-		"echasnovski/mini.comment",
-		event = "VeryLazy",
 		opts = {},
 	},
-	-- mini.move: Alt+h/j/k/l 移动当前行/选区 (替代手写 m .+1 键位, 保留 register/marks)
+	-- mini.move: Alt+h/j/k/l 移动当前行/选区, 保留 register/marks.
 	{
 		"echasnovski/mini.move",
 		event = "VeryLazy",
 		opts = {},
 		-- mini.move 只建 normal/visual 映射；insert 模式的 Alt+j/k 在此补齐
-		-- （旧行为: <esc><cmd>m .+1<cr>==gi）。
 		config = function(_, opts)
 			require("mini.move").setup(opts)
 			local move = require("mini.move")

@@ -1,29 +1,20 @@
-# mise is the SINGLE source of truth for tools. Every tool below is pinned to
-# `latest` — this is a rolling-tracker config, not a reproducible build, so we
-# leave `locked = false` (the default). The auto-generated mise.lock snapshots
-# download URLs/checksums per platform, refreshed by `mise upgrade`. Bootstrap-
-# pre (git/curl/chezmoi/mise) and bash-completion / zsh plugins live outside
-# mise: install/install.sh installs them through the system package manager
-# (pacman / apt / brew). Docker daemon is owned by bin/docker-daemon; PM docker
-# packages are removed by cleanup.sh --only=dups.
-#
-# `experimental = true` is intentional: it opts us into the lockfile subsystem
-# + newer hooks/env-cache features. Flip per-machine via
-# `mise settings unset experimental` (config-file marker above stays put).
+{{- template "host" . -}}
+# mise is the single source for tools: a rolling tracker, not a reproducible build.
+# git, curl, chezmoi, mise and the shell's packages come from the system package
+# manager instead (install/install.sh); the docker daemon is bin/docker-daemon's.
 
 [settings]
+# Opts into the lockfile subsystem and the newer hooks; a machine opts out with
+# `mise settings unset experimental`.
 experimental = true
 jobs = 8
 
-# Speed: don't auto-install a missing tool on the first invocation. Typing
-# `gip` no longer triggers a 30s background install of `ripgrep`; mise errors
-# immediately and you can `mise use ripgrep@latest` to opt in. Skip per-project
-# with `not_found_auto_install = true` in that dir's .mise.toml.
+# A missing tool errors at once instead of a 30s background install; a project
+# opts back in with not_found_auto_install = true in its .mise.toml.
 not_found_auto_install = false
 
-# Quiet: skip the self-update nag. mise is PM-managed (pacman -Syu mise /
-# brew upgrade mise); `mise self-update` only applies to a curl-installed copy
-# in ~/.local/bin, which install/install.sh removes.
+# mise is package-manager-managed and install.sh removes the curl-installed
+# copy, so `mise self-update` has nothing to do.
 disable_hints = ["self_update"]
 
 [tools]
@@ -60,13 +51,11 @@ neovim = "latest"
 
 "aqua:mikefarah/yq" = "latest"
 
-# Wox Custom Commands plugin (gopass pwp/pwip/pwu/pwl shortcuts in home/dot_wox/wox-user/shortcuts.json).
+# gopass: the password-store CLI.
 "aqua:gopasspw/gopass" = "latest"
-"github:gopasspw/gopass-jsonapi" = "latest"
 
-{{ if eq .chezmoi.os "darwin" -}}
-# darwin-only: colima runs dockerd inside a Lima VM, so colima + lima are
-# pinned together. Without lima, `colima start` fails on `limactl` missing.
+{{ if .host.mac -}}
+# colima runs dockerd inside a Lima VM: without lima, `colima start` fails on a missing `limactl`.
 "aqua:lima-vm/lima" = "latest"
 "aqua:abiosoft/colima" = "latest"
 {{ end -}}

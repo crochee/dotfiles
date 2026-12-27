@@ -1,0 +1,36 @@
+{{- /* host — the one place that reads the machine. .host: kind (headless | wsl | mac | linux),
+       wsl, mac, gui (false only on headless), shell (bash | zsh), gui_stack. `linux` is a Linux
+       desktop. gui_stack is the raw Linux signal, kept so a test can flip it with a fake binary
+       and a human can ask why a host was classed as it was. */ -}}
+{{- $kind := .chezmoi_host | default "" -}}
+{{- if and $kind (not (has $kind (list "headless" "wsl" "mac" "linux"))) -}}
+{{- fail (printf "chezmoi_host=%q is invalid; must be one of \"headless\", \"wsl\", \"mac\", \"linux\" (or unset, to detect)" $kind) -}}
+{{- end -}}
+{{- $shell := .chezmoi_shell | default "" -}}
+{{- if and $shell (not (has $shell (list "bash" "zsh"))) -}}
+{{- fail (printf "chezmoi_shell=%q is invalid; must be \"bash\" or \"zsh\" (or unset, for the host default)" $shell) -}}
+{{- end -}}
+{{- $mac := eq .chezmoi.os "darwin" -}}
+{{- $guiStack := false -}}
+{{- if or (lookPath "Xorg") (lookPath "X") (lookPath "Xwayland") (stat "/usr/share/xsessions") (stat "/usr/share/wayland-sessions") -}}
+{{- $guiStack = true -}}
+{{- end -}}
+{{- if eq $kind "" -}}
+{{- if $mac -}}
+{{- $kind = "mac" -}}
+{{- else if contains "microsoft" (lower .chezmoi.kernel.osrelease) -}}
+{{- $kind = "wsl" -}}
+{{- else if $guiStack -}}
+{{- $kind = "linux" -}}
+{{- else -}}
+{{- $kind = "headless" -}}
+{{- end -}}
+{{- end -}}
+{{- if eq $shell "" -}}
+{{- if eq $kind "mac" -}}
+{{- $shell = "zsh" -}}
+{{- else -}}
+{{- $shell = "bash" -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set . "host" (dict "kind" $kind "wsl" (eq $kind "wsl") "mac" (eq $kind "mac") "gui" (ne $kind "headless") "shell" $shell "gui_stack" $guiStack) -}}

@@ -1,4 +1,3 @@
--- c / cpp / rust: codelldb launch
 local config = {
 	{
 		name = "Launch file",

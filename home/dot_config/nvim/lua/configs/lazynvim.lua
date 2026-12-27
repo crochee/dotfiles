@@ -26,10 +26,15 @@ return {
 		reset_packpath = true,
 		rtp = {
 			reset = true,
-			-- 仅留 netrwPlugin: nvim-tree.lua 接管文件树, 需让 netrw 不自动起.
-			-- 其余 (gzip/matchit/matchparen/tarPlugin/zipPlugin/tohtml/tutor)
-			-- nvim 0.10+ 已默认禁用, 列出来无意义.
-			disabled_plugins = { "netrwPlugin" },
+			-- nvim-tree 接管文件树；其余内置插件默认不需要。
+			disabled_plugins = {
+				"gzip",
+				"netrwPlugin",
+				"tarPlugin",
+				"tohtml",
+				"tutor",
+				"zipPlugin",
+			},
 		},
 	},
 }

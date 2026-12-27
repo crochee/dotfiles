@@ -1,7 +1,7 @@
 return {
 	"saghen/blink.cmp",
 	version = "1.*",
-	event = "InsertEnter",
+	-- Loaded on first buffer by the LSP dependency so LSP capabilities are negotiated.
 	dependencies = {
 		"rafamadriz/friendly-snippets",
 	},
@@ -11,22 +11,14 @@ return {
 			documentation = { auto_show = true, auto_show_delay_ms = 500 },
 			accept = { auto_brackets = { enabled = true } },
 			menu = {
-				-- nvim-cmp-style 2-column layout: label + source.
+				-- nvim-cmp-style 2-column layout.
 				draw = {
 					columns = { { "label", "label_description", gap = 1 }, { "kind_icon" } },
 				},
 			},
 		},
 		sources = {
-			-- List builtin sources under `providers` explicitly. health.lua indexes
-			-- config.sources.providers and nil-derefs if default sources are missing.
 			default = { "lsp", "path", "snippets", "buffer" },
-			providers = {
-				lsp = { name = "LSP", module = "blink.cmp.sources.lsp" },
-				path = { name = "Path", module = "blink.cmp.sources.path" },
-				snippets = { name = "Snippets", module = "blink.cmp.sources.snippets" },
-				buffer = { name = "Buffer", module = "blink.cmp.sources.buffer" },
-			},
 		},
 		-- keymap: default preset handles <C-space>/<C-e>/<C-n>/<C-p>/etc; only override
 		-- the three custom bindings.

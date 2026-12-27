@@ -1,25 +1,22 @@
 chezmoi_uv_index_url: "https://mirrors.aliyun.com/pypi/simple/"
 chezmoi_cargo_registry: "sparse+https://rsproxy.cn/index/"
 
-# "" = OS default (linux→bash, darwin→zsh); "bash" / "zsh" override.
+# "" = detect the host kind: headless, wsl, linux (a Linux desktop) or mac.
+# "headless" / "wsl" / "linux" / "mac" override, per machine in local.yaml.
+chezmoi_host: ""
+
+# "" = host default (mac → zsh, else bash); "bash" / "zsh" override.
 chezmoi_shell: ""
 
 # env: per-machine shell variables. Values are exported iff non-empty.
 env:
     GOPROXY: "https://goproxy.cn,direct"
 
-# cron: user crontab entries, installed by .chezmoiscripts/run_after_install-crontab.sh.
-# chezmoi has no crontab target type, so the entries live in a template and the
-# script pipes them into `crontab -`. Per-machine overrides go in local.yaml.
-#
+# cron: entries rendered by home/dot_config/cron/crontab.tmpl and installed by
+# .chezmoiscripts/run_after_install-crontab.sh.tmpl (chezmoi has no crontab type).
 #   chezmoi_cron_enabled: false  → skip installing the crontab entirely.
 #   chezmoi_cron_checkin:  "0 9 * * *" → GLaDOS check-in, every day 09:00.
-#   chezmoi_cron_log:      path of the check-in log; "" → ~/.cache/glados.log.
-#
-# The cron daemon itself is OS-specific: cronie (systemd) on Linux, launchd on
-# macOS. The script installs the daemon only where it can (Linux); on macOS the
-# entries are written to the user crontab and launchd's cron compatibility is
-# left to the operator.
+#   chezmoi_cron_log:      path of the check-in log; "" → ~/.local/state/cron/glados.log.
 chezmoi_cron_enabled: true
 chezmoi_cron_checkin: "0 9 * * *"
 chezmoi_cron_log: ""

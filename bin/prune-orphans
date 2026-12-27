@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# Remove files under the self-built skill tree that the chezmoi source no longer has.
-#
-# chezmoi keeps a target file when the matching source file is deleted, so
-# `chezmoi apply` leaves orphans behind and `chezmoi diff` reports no drift.
-# This removes them.
-#
-# Scope: only the skills that live in this repository. Files installed by other
-# means (the upstream skills under the same directory, user binaries) are never
-# touched.
-#
+# Remove the deployed skill files whose chezmoi source is gone: chezmoi keeps a
+# target when its source file is deleted, so `apply` leaves orphans and `diff`
+# shows no drift. Only skills present in the source are touched.
 # Usage: prune-orphans [--dry-run]
 set -uo pipefail
 

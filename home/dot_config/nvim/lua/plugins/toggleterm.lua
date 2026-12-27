@@ -1,12 +1,12 @@
--- toggleterm: terminal container + hand-rolled lazygit / git-log floats.
 -- lazygit + git log surface is too small to justify vim-fugitive / lazygit.nvim.
---
---   <C-\>          open/close default terminal
---   <leader>th/tv/ta/tf   toggle horizontal/vertical/tab/float terminal
---   <leader>tg     lazygit float
---   <leader>tF     lazygit current file (-f <file>)
---   <leader>gl     git log -L (normal: line / visual: range)
---   <leader>lt     send line/selection to terminal
+
+local function hash(s)
+	local h = 0
+	for i = 1, #s do
+		h = (h * 31 + s:byte(i)) % 100000
+	end
+	return h
+end
 
 -- Resolve git toplevel in `dir`; return nil on failure. argv-array form avoids
 -- shell injection.
@@ -31,18 +31,18 @@ local function lazygit_open(opts)
 	local argv = { "lazygit" }
 	vim.list_extend(argv, opts.args or {})
 	local cmd = table.concat(vim.tbl_map(vim.fn.shellescape, argv), " ")
+	local dir = git_toplevel(vim.fn.expand("%:p:h")) or vim.fn.getcwd()
 
 	require("toggleterm.terminal").Terminal
 		:new({
-			id = 1000,
-			dir = git_toplevel(vim.fn.expand("%:p:h")) or vim.fn.getcwd(),
+			id = 1000 + hash(dir .. "\0" .. cmd),
+			dir = dir,
 			float_opts = { border = "curved" },
 			cmd = cmd,
 		})
 		:toggle()
 end
 
--- Centered float sized as a fraction of the screen.
 local function proportional_size(width_ratio, height_ratio)
 	local screen_w = vim.opt.columns:get()
 	local screen_h = vim.opt.lines:get() - vim.opt.cmdheight:get()
@@ -51,15 +51,13 @@ local function proportional_size(width_ratio, height_ratio)
 	local center_x = (screen_w - window_w) / 2
 	local center_y = ((vim.opt.lines:get() - window_h) / 2) - vim.opt.cmdheight:get()
 	return {
-		row = center_y,
-		col = center_x,
+		row = math.floor(center_y),
+		col = math.floor(center_x),
 		width = math.floor(window_w),
 		height = math.floor(window_h),
 	}
 end
 
--- git log -L over a line range; strip git's two header lines, add a separator
--- between commits.
 local function git_log()
 	-- 1-indexed inclusive range: visual selection, else current line.
 	local range = function()
@@ -81,7 +79,6 @@ local function git_log()
 		return
 	end
 
-	-- Resolve git root: prefer buffer dir, fall back to cwd.
 	local cwd = vim.fn.fnamemodify(file_name, ":p:h")
 	if cwd == "" then
 		cwd = vim.fn.getcwd()
@@ -99,6 +96,8 @@ local function git_log()
 		"-C",
 		gitdir,
 		"log",
+		"-n",
+		"50",
 		"-L",
 		string.format("%d,%d:%s", start_line, stop_line, file_name),
 	})
@@ -107,18 +106,11 @@ local function git_log()
 		return
 	end
 
-	-- Strip git's first two header lines ("commit ..." and "diff --git ...").
-	local new_list = {}
-	for i = 3, #output do
-		table.insert(new_list, output[i])
-	end
-
-	-- commit 之间加分隔线
 	local win_size_opts = proportional_size(0.6, 0.8)
 	local sep = string.rep("-", win_size_opts.width)
 	local new_log = {}
 	local first_commit = true
-	for _, line in ipairs(new_list) do
+	for _, line in ipairs(output) do
 		if line:match("^commit ") then
 			if first_commit then
 				first_commit = false
@@ -157,17 +149,17 @@ return {
 	"akinsho/toggleterm.nvim",
 	keys = {
 		"<C-\\>",
-		{ "<leader>th", "<cmd>ToggleTerm direction=horizontal<cr>", desc = "Terminal horizontal" },
-		{ "<leader>tv", "<cmd>ToggleTerm direction=vertical<cr>", desc = "Terminal vertical" },
-		{ "<leader>ta", "<cmd>ToggleTerm direction=tab<cr>", desc = "Terminal tab" },
-		{ "<leader>tf", "<cmd>ToggleTerm direction=float<cr>", desc = "Terminal float" },
-		{ "<leader>tg", function() lazygit_open() end, desc = "Lazygit" },
+		{ "<leader>oh", "<cmd>ToggleTerm direction=horizontal<cr>", desc = "Terminal horizontal" },
+		{ "<leader>ov", "<cmd>ToggleTerm direction=vertical<cr>", desc = "Terminal vertical" },
+		{ "<leader>ot", "<cmd>ToggleTerm direction=tab<cr>", desc = "Terminal tab" },
+		{ "<leader>of", "<cmd>ToggleTerm direction=float<cr>", desc = "Terminal float" },
+		{ "<leader>og", function() lazygit_open() end, desc = "Lazygit" },
 		{
-			"<leader>tF",
+			"<leader>oF",
 			function()
 				local file = vim.api.nvim_buf_get_name(0)
 				if file == "" or vim.fn.isdirectory(file) == 1 then
-					vim.notify("tF: not a file buffer", vim.log.levels.WARN)
+					vim.notify("oF: not a file buffer", vim.log.levels.WARN)
 					return
 				end
 				lazygit_open({ args = { "-f", file } })

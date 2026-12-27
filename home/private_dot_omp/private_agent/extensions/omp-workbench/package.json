@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Session workbench and editor surface for omp.",
+  "description": "Session history for omp: list past sessions and switch to one.",
   "omp": {
     "extensions": [
       "./src/index.ts"

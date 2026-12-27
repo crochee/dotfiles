@@ -1,3 +1,4 @@
+{{- template "host" . -}}
 # ignore — patterns match target paths under $HOME (post-render), not source paths.
 # Most entries are runtime artifacts that block `chezmoi add ~` from sucking them in.
 
@@ -6,21 +7,22 @@
 .local/state/bash/history
 .local/state/zsh/history
 
-{{- $shell := "" }}
-{{- if hasKey . "chezmoi_shell" }}{{ $shell = .chezmoi_shell }}{{ end }}
-{{- if eq $shell "" }}
-{{- if eq .chezmoi.os "linux" }}{{ $shell = "bash" }}{{ end }}
-{{- if eq .chezmoi.os "darwin" }}{{ $shell = "zsh" }}{{ end }}
-{{- end }}
-{{- if eq $shell "zsh" }}
+# shell dialect: the rc and init files of the dialect this host does not use.
+{{- if eq .host.shell "zsh" }}
 .bashrc
 .bash_profile
 .system/shell.bash.sh
 {{- end }}
-{{- if eq $shell "bash" }}
+{{- if eq .host.shell "bash" }}
 .zshrc
 .zprofile
 .system/shell.zsh.sh
+{{- end }}
+
+# GUI layer: a host without one gets no wezterm config.
+{{- if not .host.gui }}
+# shortcut: un-managing keeps what a host already deployed, add a run_before_ cleanup hook once a host that had wezterm turns headless.
+.config/wezterm
 {{- end }}
 
 .config/nvim/lazy-lock.json
@@ -37,13 +39,10 @@
 .omp/plugins
 .omp/marketplaces.json
 
-.wox/wox-user/wox.db*
-.wox/wox-user/notes
-.wox/wox-user/themes
-.wox/wox-user/plugins
-
 .claude/*.lock*
 .claude/sessions
 .claude/terminal-sessions
+# repo-only doc: the skills are deployed, this README is not.
+.agents/skills/README.md
 .agents/skills/**/__pycache__
 .agents/skills/**/.ruff_cache

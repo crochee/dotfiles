@@ -3,7 +3,7 @@
 return {
 	"mrcjkb/rustaceanvim",
 	version = "^9",
-	ft = { "rust" },
+	lazy = false,
 	init = function()
 		vim.g.rustaceanvim = function()
 			return {
@@ -35,34 +35,19 @@ return {
 							})
 						end
 					end,
-					settings = function(project_root)
-						local ra = require("rustaceanvim.config.server")
-						return ra.load_rust_analyzer_settings(project_root, {
-							settings_file_pattern = "rust-analyzer.json",
-						})
-					end,
 					default_settings = {
 						["rust-analyzer"] = {
 							cargo = {
-								allFeatures = true,
-								loadOutDirsFromCheck = true,
-								runBuildScripts = true,
-								buildScripts = {
-									enable = true,
-								},
+								features = "all",
+								buildScripts = { enable = true },
 							},
 							checkOnSave = true,
-							procMacro = {
-								enable = true,
-							},
+							procMacro = { enable = true },
 						},
 					},
 				},
 				dap = {
 					adapter = require("dap.adapters.codelldb"),
-				},
-				tools = {
-					test_executor = "termopen",
 				},
 			}
 		end

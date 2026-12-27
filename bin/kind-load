@@ -1,17 +1,8 @@
 #!/bin/bash
-# kind-load: `kind load docker-image` replacement for Docker 29+.
-#
-# Docker 29 stores images in containerd's content store and `docker save` then
-# writes an OCI index that lists every platform of the image. `ctr images
-# import --all-platforms` — which is what `kind load docker-image` runs inside
-# each node — requires all of those blobs in the tar, so multi-arch images fail
-# with `content digest sha256:…: not found`.
-#   https://github.com/kubernetes-sigs/kind/issues/3795
-#   https://github.com/kubernetes-sigs/kind/issues/4066
-#
-# Saving a single platform drops the foreign manifests from the index, so the
-# import succeeds. Same mechanism kind uses, minus the multi-arch index.
-#
+# kind-load: `kind load docker-image` replacement for Docker 29+. There a
+# multi-arch image fails `ctr images import --all-platforms` with "content
+# digest not found" (https://github.com/kubernetes-sigs/kind/issues/3795):
+# saving one platform drops the other manifests from the index, so the import succeeds.
 # usage: bin/kind-load <image> [--name <cluster>]
 
 set -euo pipefail

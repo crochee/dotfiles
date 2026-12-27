@@ -4,17 +4,14 @@
 
 local SERVERS = {
 	"bashls",
-	"clangd",
 	"cssls",
 	"eslint",
 	"gopls",
 	"html",
-	"jdtls",
 	"jsonls",
-	"kotlin_language_server",
 	"lua_ls",
 	"pyright",
-	"taplo",
+	"tombi",
 	"ts_ls",
 	"vimls",
 	"yamlls",
@@ -22,14 +19,14 @@ local SERVERS = {
 
 return {
 	"neovim/nvim-lspconfig",
-	event = { "BufReadPre", "BufNewFile", "VeryLazy" },
+	event = { "BufReadPre", "BufNewFile" },
 	dependencies = { "saghen/blink.cmp" },
 	config = function()
 		-- Register blink.cmp capabilities before enabling servers so the first
 		-- opened buffer negotiates completion capabilities even before InsertEnter.
 		local ok_blink, blink = pcall(require, "blink.cmp")
 		if ok_blink then
-			local base = vim.lsp.config["*"] and vim.lsp.config["*"].capabilities
+			local base = vim.lsp.protocol.make_client_capabilities()
 			vim.lsp.config("*", {
 				capabilities = blink.get_lsp_capabilities(base),
 			})
@@ -56,16 +53,9 @@ return {
 					vim.keymap.set(mode, lhs, rhs, { buf = buf, desc = "LSP: " .. desc, silent = true })
 				end
 
-				map("n", "<leader>rn", vim.lsp.buf.rename, "rename")
-				map("n", "<leader>ca", vim.lsp.buf.code_action, "code action")
 				map("n", "<leader>gd", vim.lsp.buf.definition, "goto definition")
-				map("n", "<leader>gh", vim.lsp.buf.hover, "hover")
 				map("n", "<leader>gD", vim.lsp.buf.declaration, "goto declaration")
-				map("n", "<leader>gi", vim.lsp.buf.implementation, "goto implementation")
-				map("n", "<leader>gr", vim.lsp.buf.references, "references")
-				map("n", "<leader>gtd", vim.lsp.buf.type_definition, "goto type definition")
 				map("n", "<leader>gs", vim.lsp.buf.signature_help, "signature help")
-				map("n", "<leader>go", vim.diagnostic.open_float, "open diagnostic float")
 
 				local function diagnostic_jump(count)
 					return function()

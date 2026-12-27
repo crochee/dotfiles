@@ -1,12 +1,17 @@
--- crates.nvim: defaults fire HTTP to crates.io on every BufReadPost of Cargo.toml and on
--- every edit. Disable both — plugins shouldn't autoload network I/O without an explicit ask.
+-- crates.nvim: attach the in-process LSP on Cargo.toml; autoupdate stays off so saves
+-- never rewrite dependency versions.
 return {
 	"Saecki/crates.nvim",
 	event = { "BufRead Cargo.toml" },
+	keys = {
+		{ "<leader>cP", "<cmd>Crates show_popup<cr>", desc = "Crate popup" },
+		{ "<leader>cu", "<cmd>Crates update<cr>", desc = "Update crate" },
+	},
 	config = function()
 		require("crates").setup({
-			autoload = false,
+			autoload = true,
 			autoupdate = false,
+			lsp = { enabled = true, actions = true, completion = true, hover = true },
 		})
 	end,
 }

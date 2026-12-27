@@ -13,3 +13,10 @@ home/.chezmoidata/local.yaml
 
 # Playwright MCP 产物，不入库
 .playwright-mcp/
+
+# 本地 tracker（spec / ticket），不入库
+.scratch/
+
+# crapper / dryer 报告与覆盖率产物
+.metrics/
+target/

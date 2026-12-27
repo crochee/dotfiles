@@ -1,16 +1,8 @@
 #!/bin/bash
 # GLaDOS 签到。cookie 直接内嵌在下面的 COOKIE 里 — cron 环境没有交互 shell
 # 的任何配置, 脚本自身就是唯一数据源, 不读环境变量、不读 ~/.system/env.sh。
-# 换 cookie: 浏览器登录后复制 (2026-09 起域名 glados.rocks, 旧 koa:sess 作废),
-# 形如 gld:accts=xxx; gld:accts.sig=yyy; gld:sess=xxx; gld:sess.sig=yyy。
-#
-# nonce / proof 每次运行动态生成（不再硬编码）:
-#   1. GET /api/user/checkin/challenge  -> {nonce, ttl, turnstile}
-#   2. proof = SHA-256(nonce + ".glados-observe-v1")
-#   3. tsState = "off"（无 turnstile）或 "ok"（有 turnstile，此时需带 turnstile token）
-# 算法取自站点前端 bundle: static/js/main~4ce9bdcd.*.chunk.js 模块 636。
-#
-# cron 示例：0 9 * * * "$HOME/.dotfiles/bin/checkin.sh" >> "$HOME/.cache/glados.log" 2>&1
+# nonce / proof 每次运行动态生成, 算法取自站点前端 bundle
+# (static/js/main~4ce9bdcd.*.chunk.js 模块 636); cron 条目在 home/dot_config/cron/crontab.tmpl。
 set -u
 
 # shellcheck disable=SC2034  # COOKIE 在下方 curl -b 使用
@@ -28,7 +20,6 @@ UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Ge
 max_retries=3
 retry_delay=5
 
-# SHA-256，优先用 coreutils，其次 openssl。
 sha256() {
     if command -v sha256sum >/dev/null 2>&1; then
         printf '%s' "$1" | sha256sum | cut -d' ' -f1
@@ -41,7 +32,6 @@ sha256() {
 }
 
 # 从 JSON 顶层字段取值: jget <json> <key>。
-# jq > python3 > sed 依次降级；sed 分支要同时处理 "key":"v" 与 "key":v。
 jget() {
     local json="$1" key="$2"
     if command -v jq >/dev/null 2>&1; then
@@ -66,7 +56,7 @@ echo "开始执行签到请求，最多重试 $max_retries 次..."
 for ((i = 1; i <= max_retries; i++)); do
     echo "第 $i 次尝试..."
 
-    # 1) 取 challenge 拿 nonce（每次重试都重新取，nonce 有 ttl 且一次性）。
+    # nonce 有 ttl 且一次性: 每次重试都重新取 challenge。
     challenge="$(curl -sS "$BASE/api/user/checkin/challenge" \
         -H 'accept: application/json, text/plain, */*' \
         -H 'referer: '"$BASE"'/' \
@@ -83,12 +73,9 @@ for ((i = 1; i <= max_retries; i++)); do
         else
             echo "nonce: $nonce"
 
-            # 2) proof = SHA-256(nonce + "." + salt)
             proof="$(sha256 "$nonce.$PROOF_SALT")" || proof=''
 
-            # 3) tsState: 无 turnstile -> "off"。服务端一旦要求 turnstile，
-            #    需要浏览器里解验证码拿 token，shell 脚本解不了，直接失败，
-            #    不伪造 token 提交。
+            # tsState 固定为 "off": 服务端要求 turnstile 时脚本解不了, 直接失败。
             ts_state='off'
             if [ -n "$turnstile" ] && [ "$turnstile" != 'null' ]; then
                 echo "服务端要求 turnstile 人机验证，脚本无法自动完成，请用浏览器手动签到。"
@@ -100,9 +87,8 @@ for ((i = 1; i <= max_retries; i++)); do
 
             body="{\"token\":\"$TOKEN\",\"nonce\":\"$nonce\",\"proof\":\"$proof\",\"tsState\":\"$ts_state\"}"
 
-            # The API answers HTTP 200 even for failures (expired cookie -> {"code":-2,
-            # "message":"没有权限"}), so curl's exit status alone is not a success
-            # signal — the body's "code" field is.
+            # The API answers HTTP 200 even on failure, so only the body's "code"
+            # field is a success signal.
             resp="$(curl -sS "$BASE/api/user/checkin" \
                 -H 'accept: application/json, text/plain, */*' \
                 -H 'accept-language: zh-CN,zh;q=0.9' \

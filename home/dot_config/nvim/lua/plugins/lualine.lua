@@ -1,6 +1,5 @@
 return {
 	"nvim-lualine/lualine.nvim",
-	-- 底部状态栏
 	event = "VeryLazy",
 	opts = {
 		options = {
@@ -9,11 +8,15 @@ return {
 			section_separators = "",
 		},
 		sections = {
+			lualine_b = {
+				"branch",
+				"diagnostics",
+			},
 			lualine_c = {
 				{
 					"filename",
 					file_status = true, -- displays file status (readonly status, modified status)
-					path = 2, -- 0 = just filename, 1 = relative path, 2 = absolute path
+					path = 1, -- 0 = just filename, 1 = relative path, 2 = absolute path
 				},
 			},
 			lualine_x = {

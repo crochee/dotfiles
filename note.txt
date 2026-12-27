@@ -2,7 +2,7 @@ note.txt — 政策: user-facing 搜索 / 文件列举一律用 rg (见 README�
 
 A. rg 做不到的位置
 
-1. home/private_dot_system/shell.zsh.sh.tmpl — compinit 缓存新鲜度
+1. home/private_dot_system/shell.zsh.sh — compinit 缓存新鲜度
    `find "$_comp_dump" -mtime -1` 按 mtime 过滤文件; rg 不看 mtime.
 2. home/.chezmoiscripts/run_after_sync-windows.sh.tmpl — cp 兜底
    `find . -type f -name '*.lua'`: 与 `cp --parents` 同表达式的内部管线, 需在源目录

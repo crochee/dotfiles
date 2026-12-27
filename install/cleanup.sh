@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Manual cache + duplicate cleanup. Steps: cache (mise) | docker (system prune) | dups (PM<->mise).
-# `docker system prune -f` deletes kind node containers — this is not bootstrap.
+# Manual cleanup, never part of bootstrap: `docker system prune -f` deletes kind node containers.
 set -uo pipefail
 
 say() { printf '\033[0;34m==>\033[0m %s\n' "$*"; }
@@ -42,7 +41,7 @@ fi
 # mise [tools] is the single source — remove PM duplicates that overlap with a mise shim.
 # Table: <binary>:<pkg>[:<shim>] — third segment only when PM name ≠ shim name.
 # Excluded: bootstrap-pre (git/curl/chezmoi/mise) + system python (gdb/vim hard-dep).
-# PM-specific: brew=kubernetes-cli, dpkg=docker.io. PM package orphan cleanup is the user's job.
+# PM package orphan cleanup is the user's job.
 if _step dups; then
     say "移除非 mise 渠道的同名 CLI 副本 (brew 不需 sudo; 其他 PM 需 sudo)..."
     _shims="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"

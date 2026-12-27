@@ -1,4 +1,4 @@
--- codelldb 适配器（mason 安装）；供 nvim-dap 与 rustaceanvim 共用。
+-- 供 nvim-dap 与 rustaceanvim 共用。
 -- 直接拼 stdpath("data")，避免 mason.nvim 延迟加载前 $MASON 未设置。
 local extension_path = vim.fs.joinpath(vim.fn.stdpath("data"), "mason", "packages", "codelldb", "extension")
 local codelldb_path = vim.fs.joinpath(extension_path, "adapter", "codelldb")

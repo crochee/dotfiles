@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # docker-daemon {setup|start|stop|restart|status|revert} [--dry-run]
-# Linux=systemd (own unit, owned by mise's aqua-docker-cli), macOS=colima (mise CLI).
-# Root-required subcommands re-exec via `sudo -E` so DOCKER_DAEMON_DRY_RUN survives env_reset.
 set -uo pipefail
 
 # sudo env_reset/always_set_home may rewrite HOME; resolve from SUDO_USER.
@@ -67,7 +65,7 @@ need_root() {
     [ "$(id -u)" = 0 ] && return 0
     [ "$DRY_RUN" = 1 ] && { say "[dry-run] 需要 root, 实际执行时会 sudo 重入"; return 0; }
     if [ -t 0 ] && [ -t 1 ]; then
-        # DOCKER_DAEMON_DRY_RUN rides via `sudo -E`; re-exec uses $CMD only.
+        # `sudo -E` keeps DOCKER_DAEMON_DRY_RUN across sudo's env_reset.
         exec sudo -E -- "$0" "$CMD"
     fi
     die "需要 root 但当前无 TTY — 请显式 sudo: sudo $0 $CMD [--dry-run]"
@@ -240,7 +238,6 @@ cmd_status() {
             "$([ -e "$UNIT_CONTAINERD" ] && echo 有 || echo 无)"
         echo "unit     : docker=$(systemctl is-active docker 2>/dev/null || true) containerd=$(systemctl is-active containerd 2>/dev/null || true)"
         echo "enabled  : docker=$(systemctl is-enabled docker 2>/dev/null || true) containerd=$(systemctl is-enabled containerd 2>/dev/null || true)"
-        # dockerd live but unit file gone → reboot would drop docker; force setup before reboot.
         if ! systemctl cat docker >/dev/null 2>&1 && pgrep -x dockerd >/dev/null; then
             warn "dockerd 在跑, 但系统里已无 docker.service unit 文件 — 跑 docker-daemon setup 收口 (重启前必须处理)"
         fi

@@ -1,8 +1,7 @@
 #!/bin/sh
 # ~/.omp/agent/config.yml — merge, don't silently drop omp's own writes.
-#   empty target OR OMP_CONFIG_FORCE=1 → use repo verbatim
-#   drift in any block → stderr report + SKIP (live file unchanged)
-# OMP_CONFIG_FORCE=1 (install.sh and `daf`) overrides drift detection.
+#   empty target OR OMP_CONFIG_FORCE=1 (install.sh, `daf`) → use repo verbatim
+#   drift in any managed block → stderr report + SKIP (live file unchanged)
 
 set -eu
 

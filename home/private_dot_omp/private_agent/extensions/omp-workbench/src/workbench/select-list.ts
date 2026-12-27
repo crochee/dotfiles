@@ -1,9 +1,7 @@
 /**
  * The session list of the workbench: a filterable, scrolling selection list.
- *
- * The old pi-tui `SelectList` went away with its component API, so the
- * workbench keeps the part it used: type to filter, arrows to move, enter to
- * select, escape to clear the filter or cancel.
+ * pi-tui ships no list component, so the workbench keeps its own: type to
+ * filter, arrows to move, enter to select.
  */
 import { matchesKey } from "../keys";
 
@@ -40,7 +38,6 @@ function isPrintableText(data: string): boolean {
 export class SelectList {
 	onSelectionChange?: (item: SelectItem | undefined) => void;
 	onSelect?: (item: SelectItem) => void;
-	onCancel?: () => void;
 
 	readonly #options: SelectListOptions;
 	#all: readonly SelectItem[] = [];
@@ -74,15 +71,6 @@ export class SelectList {
 
 	/** Handle a raw key; true when the list used it. */
 	handleInput(data: string): boolean {
-		if (matchesKey(data, "escape")) {
-			if (this.#query.length > 0) {
-				this.#query = "";
-				this.#apply();
-			} else {
-				this.onCancel?.();
-			}
-			return true;
-		}
 		if (matchesKey(data, "up")) return this.#move(-1);
 		if (matchesKey(data, "down")) return this.#move(1);
 		if (matchesKey(data, "enter")) {

@@ -1,19 +1,28 @@
+local FT = {
+	"css",
+	"scss",
+	"less",
+	"html",
+	"javascript",
+	"typescript",
+	"javascriptreact",
+	"typescriptreact",
+	"json",
+	"jsonc",
+	"yaml",
+	"toml",
+}
+
 return {
 	"catgoose/nvim-colorizer.lua",
-	event = "BufReadPre",
+	ft = FT,
 	config = function()
 		require("colorizer").setup({
-			filetypes = { "*" },
-			user_default_options = {
-				RGB = true,
-				RRGGBB = true,
-				names = true,
-				RRGGBBAA = true,
-				rgb_fn = true,
-				hsl_fn = true,
-				css = true,
-				css_fn = true,
-				mode = "background",
+			filetypes = FT,
+			options = {
+				parsers = { css = true, css_fn = true },
+				display = { mode = "background" },
+				debounce_ms = 200,
 			},
 		})
 	end,

@@ -4,14 +4,11 @@ end
 
 -- LSP setup lives in lua/plugins/lsp.lua (nvim-lspconfig + native after/lsp/*.lua).
 
--- *.part 当作 html
 vim.filetype.add({
 	extension = {
 		part = "html",
 	},
 })
-
--- === general =============================================================
 
 vim.api.nvim_create_autocmd({ "FocusGained", "TermClose", "TermLeave" }, {
 	group = augroup("checktime"),
@@ -32,13 +29,13 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 			return
 		end
 		local mark = vim.api.nvim_buf_get_mark(ev.buf, '"')
-		if mark[1] > 1 and mark[1] <= vim.api.nvim_buf_line_count(ev.buf) then
-			pcall(vim.api.nvim_win_set_cursor, 0, mark)
+		local win = vim.fn.bufwinid(ev.buf)
+		if win ~= -1 and mark[1] > 1 and mark[1] <= vim.api.nvim_buf_line_count(ev.buf) then
+			pcall(vim.api.nvim_win_set_cursor, win, mark)
 		end
 	end,
 })
 
--- 临时窗口用 <q> 关闭 (pattern 列表: help / qf / neotest / etc.).
 vim.api.nvim_create_autocmd("FileType", {
 	group = augroup("close_with_q"),
 	pattern = {
@@ -84,6 +81,26 @@ vim.api.nvim_create_autocmd("BufEnter", {
 	end,
 })
 
+-- Deleted secrets must not survive in undo files or swap.
+vim.api.nvim_create_autocmd("BufReadPre", {
+	group = augroup("no_persist_secrets"),
+	callback = function(ev)
+		local name = vim.fn.fnamemodify(ev.match, ":t"):lower()
+		if
+			name == ".env"
+			or name:match("%.env$")
+			or name:match("^%.env%.")
+			or name:match("credential")
+			or name:match("kubeconfig")
+			or name:match("%.pem$")
+			or name:match("secret")
+		then
+			vim.bo[ev.buf].undofile = false
+			vim.bo[ev.buf].swapfile = false
+		end
+	end,
+})
+
 vim.api.nvim_create_autocmd({ "BufWritePre" }, {
 	group = augroup("auto_create_dir"),
 	callback = function(event)
@@ -91,6 +108,9 @@ vim.api.nvim_create_autocmd({ "BufWritePre" }, {
 			return
 		end
 		local file = vim.uv.fs_realpath(event.match) or event.match
-		vim.fs.mkdir(vim.fs.dirname(file), { parents = true })
+		local dir = vim.fs.dirname(file)
+		if not vim.uv.fs_stat(dir) then
+			vim.fs.mkdir(dir, { parents = true })
+		end
 	end,
 })

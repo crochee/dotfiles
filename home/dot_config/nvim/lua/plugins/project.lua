@@ -1,10 +1,7 @@
 -- project.nvim (DrKJeff16 actively maintained fork for Neovim 0.11–0.13 native LSP)
--- + telescope 扩展：
---   <leader>fp  在项目根下 find_files
---   <leader>fP  切换最近项目（telescope projects 扩展，带预览）
 return {
 	"DrKJeff16/project.nvim",
-	event = "VeryLazy",
+	event = { "BufReadPost", "BufNewFile" },
 	cmd = "Project",
 	keys = {
 		{

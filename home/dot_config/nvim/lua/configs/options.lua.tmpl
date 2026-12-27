@@ -1,0 +1,89 @@
+{{- template "host" . -}}
+
+vim.o.scrolloff = 4
+vim.o.sidescrolloff = 4
+
+vim.o.number = true
+vim.o.relativenumber = true
+vim.o.cursorline = true
+vim.o.signcolumn = "yes"
+vim.o.colorcolumn = "120"
+
+vim.o.tabstop = 4
+vim.o.softtabstop = 4
+vim.o.shiftround = true
+vim.o.shiftwidth = 4
+vim.o.expandtab = true
+vim.o.autoindent = true
+vim.o.smartindent = true
+
+vim.o.ignorecase = true
+vim.o.smartcase = true
+vim.o.incsearch = true
+vim.o.inccommand = "split"
+
+vim.o.cmdheight = 2
+
+vim.o.autoread = true
+
+vim.o.wrap = false
+
+-- 光标在行首尾时 <Left>/<Right> 可跳到下一行
+vim.o.whichwrap = "b,s,<,>,[,]"
+
+vim.o.mouse = "a"
+
+vim.o.backup = false
+local state = vim.fn.stdpath("state")
+local undo_dir = state .. "/undo"
+local swap_dir = state .. "/swap"
+vim.fn.mkdir(undo_dir, "p")
+vim.fn.mkdir(swap_dir, "p")
+vim.o.undodir = undo_dir .. "//"
+vim.o.directory = swap_dir .. "//"
+vim.o.undofile = true
+vim.o.swapfile = true
+
+-- 较小的 updatetime（影响 CursorHold 等）
+vim.o.updatetime = 300
+
+vim.o.timeoutlen = 500
+
+vim.o.splitbelow = true
+vim.o.splitright = true
+vim.o.splitkeep = "screen"
+vim.o.winborder = "rounded"
+
+vim.o.completeopt = "menu,menuone,noselect,noinsert"
+
+-- 命令行补全：wildmenu 默认画在全局状态栏，lualine 已接管状态栏会被遮挡，
+-- 改用浮动菜单（pum）展示
+vim.opt.wildoptions:append("pum")
+vim.o.wildmode = "longest:full,full"
+
+vim.o.background = "dark"
+vim.o.termguicolors = true
+
+vim.o.list = true
+vim.o.listchars = "tab:··,trail:·,eol:↴,nbsp:␣"
+
+-- 不在插入模式补全菜单显示 abort 消息
+vim.o.shortmess = vim.o.shortmess .. "c"
+
+vim.o.pumheight = 10
+
+-- 总是显示 tabline
+vim.o.showtabline = 2
+
+-- 由 lualine 接管模式提示
+vim.o.showmode = false
+
+vim.o.spelllang = "en"
+vim.o.spelloptions = "noplainbuffer"
+
+vim.o.clipboard = "unnamedplus"
+{{- if not .host.gui }}
+-- Headless: no display server; OSC 52 sends yanks to the terminal (WezTerm).
+vim.g.clipboard = "osc52"
+{{- end }}
+vim.opt.sessionoptions:append("localoptions")

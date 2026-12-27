@@ -13,6 +13,7 @@ return {
 	opts = {
 		options = {
 			diagnostics = "nvim_lsp",
+			diagnostics_update_in_insert = false,
 			offsets = {
 				{
 					filetype = "NvimTree",

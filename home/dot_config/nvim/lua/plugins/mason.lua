@@ -31,11 +31,8 @@ return {
 				"html-lsp", -- html
 				"eslint-lsp", -- eslint
 				"typescript-language-server", -- ts_ls
-				"taplo", -- taplo
-				"yaml-language-server", -- yamls
-				"clangd", -- clangd
-				"jdtls", -- jdtls
-				"kotlin-language-server", -- kotlin_language_server
+				"tombi", -- tombi (replaces deprecated taplo)
+				"yaml-language-server", -- yamlls
 				-- formatters / linters (对应 conform.nvim + nvim-lint 引用)
 				"stylua",
 				"shfmt",
@@ -54,7 +51,14 @@ return {
 				-- DAP
 				"delve",
 				"codelldb",
+				"debugpy",
+				"js-debug-adapter",
 			},
 		},
+		config = function(_, opts)
+			require("mason-tool-installer").setup(opts)
+			-- Must run explicitly: VeryLazy lands after VimEnter, when mti's own hook has already passed.
+			require("mason-tool-installer").run_on_start()
+		end,
 	},
 }

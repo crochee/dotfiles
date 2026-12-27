@@ -1,9 +1,7 @@
 /**
- * Persisted panel state.
- *
- * The project groups the workbench opens and the shape of the file tree
- * survive a restart; the file lives in the XDG state directory so it never
- * mixes with the plugin's own sources.
+ * Persisted panel state: which project groups the workbench keeps open. The
+ * file lives in the XDG state directory so it never mixes with the plugin's
+ * own sources.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -12,14 +10,7 @@ import path from "node:path";
 export interface WorkbenchState {
 	/** Project path -> whether its session group is open. */
 	groups: Record<string, "open" | "closed">;
-	/** The quick open's shape, so it comes back the way it was left. */
-	editor?: {
-		/** Whether the quick open lists dotfiles. */
-		showHidden: boolean;
-	};
 }
-
-const EMPTY: WorkbenchState = { groups: {} };
 
 function stateDir(): string {
 	const base = process.env.XDG_STATE_HOME?.trim() || path.join(homedir(), ".local", "state");
@@ -39,10 +30,9 @@ export async function loadState(): Promise<WorkbenchState> {
 		for (const [key, value] of Object.entries(parsed.groups ?? {})) {
 			if (value === "open" || value === "closed") groups[key] = value;
 		}
-		const editor = parsed.editor ? { showHidden: parsed.editor.showHidden === true } : undefined;
-		return { groups, editor };
+		return { groups };
 	} catch {
-		return { ...EMPTY, groups: {} };
+		return { groups: {} };
 	}
 }
 

@@ -4,14 +4,13 @@ return {
 		"nvim-lua/plenary.nvim",
 		"nvim-treesitter/nvim-treesitter",
 		"nvim-neotest/neotest-go",
-		"rouge8/neotest-rust",
 		"nvim-neotest/neotest-python",
 		"nvim-neotest/neotest-jest",
 	},
 	cmd = "Neotest",
 	keys = {
 		{ "<leader>tt", function() require("neotest").run.run() end, desc = "Run nearest test" },
-		{ "<leader>tT", function() require("neotest").run.run(vim.fn.expand("%")) end, desc = "Run tests in file" },
+		{ "<leader>tT", function() require("neotest").run.run(vim.fn.expand("%:p")) end, desc = "Run tests in file" },
 		{ "<leader>tr", function() require("neotest").run.run_last() end, desc = "Run last test" },
 		{ "<leader>tl", function() require("neotest").run.run_last({ failed = true }) end, desc = "Re-run failed" },
 		{ "<leader>ts", function() require("neotest").summary.toggle() end, desc = "Test summary" },
@@ -28,10 +27,8 @@ return {
 						test_table = true,
 					},
 				}),
-				require("neotest-rust"),
-				require("neotest-python")({
-					python = "python3",
-				}),
+				require("rustaceanvim.neotest"),
+				require("neotest-python"),
 				require("neotest-jest"),
 			},
 			status = {

@@ -57,17 +57,3 @@ export function fileSize(bytes: number): string {
 	}
 	return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
 }
-
-/** Last path segment of a POSIX path. */
-export function basename(path: string): string {
-	const trimmed = path.replace(/\/+$/, "");
-	const index = trimmed.lastIndexOf("/");
-	return index === -1 ? trimmed : trimmed.slice(index + 1);
-}
-
-/** Collapse `$HOME` to `~` for display. */
-export function tildify(path: string, home: string): string {
-	if (!home || !path.startsWith(home)) return path;
-	const rest = path.slice(home.length);
-	return rest.startsWith("/") ? `~${rest}` : `~/${rest}`;
-}

@@ -1,0 +1,58 @@
+{{- template "host" . -}}
+#!/bin/sh
+# Tools from ~/.config/mise/config.toml (the single source); the docker daemon
+# is bin/docker-daemon's. No `set -e`: a tool install failure must not abort
+# `chezmoi init --apply`.
+# Runs after EVERY apply: the `install --dry-run-code` probe costs ~130ms and
+# exits non-zero only when something is missing, so a tool added to the config is
+# installed by the next `da`, not by a manual `mise install`.
+# Runs before the login shell sources env.sh, so `mise` is looked up by path.
+set -u
+
+say() { printf '\n==> %s\n' "$*"; }
+
+{{- if .host.mac }}
+
+for _b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if [ -x "$_b" ]; then
+        # shellcheck disable=SC1090
+        eval "$("$_b" shellenv 2>/dev/null)"
+        break
+    fi
+done
+{{- end }}
+
+# Prefer the package-managed mise; fall back to the user binary installed by
+# install.sh when a distro has no mise package. Never let ~/.local/bin/mise
+# shadow a package-managed copy.
+# We do NOT prepend `~/.local/share/mise/shims` here: `mise activate --shims`
+# in shell init owns shim ordering. A stale/partial shim dir from a previous
+# apply can poison non-interactive `npm`/`node` invocations made before the
+# shell ever sources env.sh.
+_mise=""
+for _m in /usr/bin/mise /usr/local/bin/mise /opt/homebrew/bin/mise \
+    /home/linuxbrew/.linuxbrew/bin/mise "${HOME}/.local/bin/mise"; do
+    if [ -x "$_m" ]; then
+        _mise="$_m"
+        break
+    fi
+done
+[ -n "$_mise" ] || _mise="$(command -v mise 2>/dev/null || true)"
+unset _m
+case "$_mise" in
+    "")
+        say "mise 未安装 — 先跑 bash ~/.dotfiles/install/install.sh (会用系统 PM 自动装); 跳过 mise install"
+        exit 0
+        ;;
+esac
+say "mise: ${_mise}"
+
+# `mise install` rebuilds the shims itself; no separate `reshim` is needed.
+if "${_mise}" install --dry-run-code >/dev/null 2>&1; then
+    say "mise: all tools installed"
+else
+    say "mise install (tools from ~/.config/mise/config.toml)"
+    "${_mise}" install || say "mise install failed; check ~/.config/mise/config.toml"
+fi
+
+exit 0

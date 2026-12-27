@@ -2,12 +2,10 @@ return {
 	"Bekaboo/dropbar.nvim",
 	event = "VeryLazy",
 	init = function()
-		-- Eagerly load the module so `_G.dropbar` exists as a global
-		-- before any window redraw references `v:lua.dropbar()` via a
-		-- winbar opt (set by other autocmds or restored sessions).
-		-- The actual `setup()` (autocmds, winbar attach) still runs on
-		-- `VeryLazy` below.
-		pcall(require, "dropbar")
+		-- Cheap stub for restored winbars before dropbar loads on VeryLazy.
+		if _G.dropbar == nil then
+			_G.dropbar = function() return "" end
+		end
 	end,
 	config = function()
 		require("dropbar").setup({})
